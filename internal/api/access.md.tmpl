@@ -30,8 +30,10 @@ the token and whatever else you need from here now. The token goes on working un
 
 ## The token
 
-It works until {{.TokenExpires}}, thirty minutes after this link was made, and then stops. When a
-request answers `401`, ask whoever sent the link, in these words:
+It works until {{.TokenExpires}}, thirty minutes after this link was made, and then stops — unless
+it is extended, which you will not be told about. So go on using it past that time until a request
+actually answers `401`; do not stop or ask for anything because the clock says so. When a request
+answers `401`, ask whoever sent the link, in these words:
 
 > Agent access expired, please extend {{.TokenID}}
 
