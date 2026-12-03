@@ -47,6 +47,14 @@ const clock = (at: number) =>
     minute: "2-digit",
   });
 
+/** How long is left, as hours and minutes on a clock: "00:25", "02:59", and "00:00" once out. */
+function left(stops: number, now: number): string {
+  const mins = Math.max(0, Math.floor((stops - now) / 60));
+  return `${pad(Math.floor(mins / 60))}:${pad(mins % 60)}`;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
 /**
  * The button that opens the dialog, where the page decides what it looks like.
  */
@@ -105,6 +113,14 @@ export function AgentAccessDialog({
   const [rows, setRows] = useState<ReachRow[]>([]);
   /** When the token stops, which +30 minutes moves on. */
   const [stops, setStops] = useState(0);
+  /** The clock the countdown beside it runs on, ticking while the dialog is open. */
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    if (!open) return;
+    setNow(Date.now() / 1000);
+    const tick = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(tick);
+  }, [open]);
   const make = useMutation({
     mutationFn: () =>
       postAccess(
@@ -181,10 +197,6 @@ export function AgentAccessDialog({
             >
               Revoke
             </Button>
-            <span className="flex-1" />
-            <Button disabled={extend.isPending} onClick={() => extend.mutate()}>
-              +30 minutes
-            </Button>
           </>
         ) : undefined
       }
@@ -243,7 +255,18 @@ export function AgentAccessDialog({
         {link ? (
           <p className="text-xs text-muted">
             The link shows the token until {clock(link.expires_at)}, for five
-            minutes. The token works until {clock(stops)}.
+            minutes. The token works until {clock(stops)}{" "}
+            <span className="tabular-nums">({left(stops, now)})</span>.
+            {/* Beside the time it moves, where the eye already is, rather than at the foot of
+                the dialog: drawn as the New tag pill is, a thing that adds. */}
+            <button
+              type="button"
+              disabled={extend.isPending}
+              onClick={() => extend.mutate()}
+              className="ml-1.5 inline-flex items-center rounded-full border-[1.5px] border-dashed border-line px-2 py-px text-xs text-muted hover:border-faint hover:text-fg disabled:opacity-50"
+            >
+              +30 minutes
+            </button>
           </p>
         ) : null}
         {/* The same rows a token's own dialog edits, here before the link goes anywhere: a

@@ -191,4 +191,31 @@ describe("AgentAccess", () => {
     // Nothing left to show: it closes.
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+
+  /** A countdown beside the time, and +30 minutes beside that, where the eye already is. */
+  it("counts down to when the token stops, and extends from beside it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Twenty-five minutes and a half before the token the mock makes stops.
+    vi.setSystemTime((1_800_001_800 - 25 * 60 - 30) * 1000);
+    try {
+      mount(
+        <AgentAccessDialog
+          open
+          onClose={vi.fn()}
+          project={side}
+          group={undefined}
+        />,
+      );
+      expect(await screen.findByText("(00:25)")).toBeDefined();
+      const extend = screen.getByRole("button", { name: "+30 minutes" });
+      // In the sentence about the token, not in the dialog's foot.
+      expect(extend.closest("p")?.textContent).toContain(
+        "The token works until",
+      );
+      fireEvent.click(extend);
+      expect(await screen.findByText("(00:55)")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
