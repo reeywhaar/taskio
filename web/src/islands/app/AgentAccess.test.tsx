@@ -218,4 +218,26 @@ describe("AgentAccess", () => {
       vi.useRealTimers();
     }
   });
+
+  /** What it is opened for, in one press: the copy, and the dialog out of the way. */
+  it("copies and closes from its foot", async () => {
+    const onClose = vi.fn();
+    vi.mocked(copy).mockClear();
+    mount(
+      <AgentAccessDialog
+        open
+        onClose={onClose}
+        project={side}
+        group={undefined}
+        tasks={["s511kxe8"]}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Copy & close" }),
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(copy).toHaveBeenCalledWith(
+      "https://taskio.example.com/access/abc\n\ncheck s511kxe8",
+    );
+  });
 });

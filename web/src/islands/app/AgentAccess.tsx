@@ -197,6 +197,17 @@ export function AgentAccessDialog({
             >
               Revoke
             </Button>
+            <span className="flex-1" />
+            {/* What the dialog is opened for, in one press: copied, and out of the way of the
+                paste. Closed only once the copy has taken, or there would be nothing to paste. */}
+            <Button
+              variant="solid"
+              onClick={async () => {
+                if (await copy(text)) onClose();
+              }}
+            >
+              Copy &amp; close
+            </Button>
           </>
         ) : undefined
       }
