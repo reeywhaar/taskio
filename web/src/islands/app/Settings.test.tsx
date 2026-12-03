@@ -123,7 +123,7 @@ describe("a token's row", () => {
       token({ expires_at: Math.floor(Date.now() / 1000) + 10 * 60 + 30 }),
     ];
     mount(<Tokens />);
-    expect(await screen.findByText("stops in 10 mins")).toBeDefined();
+    expect(await screen.findByText("stops in 10m")).toBeDefined();
   });
 
   /** An agent's runs out in half an hour: Extend gives it another, and it has no Rotate. */
@@ -168,10 +168,10 @@ describe("a token's row", () => {
       token({ id: "c", label: "even", expires_at: now + 4 * 3600 + 30 }),
     ];
     mount(<Tokens />);
-    expect(await screen.findByText("stops in 65 mins")).toBeDefined();
+    expect(await screen.findByText("stops in 1h 5m")).toBeDefined();
     // The half hour Extend gives shows, past three hours too.
-    expect(screen.getByText("stops in 3 hours, 30 minutes")).toBeDefined();
-    expect(screen.getByText("stops in 4 hours")).toBeDefined();
+    expect(screen.getByText("stops in 3h 30m")).toBeDefined();
+    expect(screen.getByText("stops in 4h")).toBeDefined();
   });
 
   /** Edit, Rotate… and Revoke… wrap as one rather than one at a time. */
