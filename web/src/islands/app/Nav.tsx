@@ -258,10 +258,20 @@ export function Nav({
         </button>
       </li>
 
-      {/* At the foot with Docs, away from the projects: the two are about taskio rather than
+      {/* At the foot with Docs, away from the projects: these are about taskio rather than
           about any project in it. Never nearer New project than 48px, which on a full rail is
-          all that is left between them; at 16px Settings read as one more project. */}
+          all that is left between them; at 16px Settings read as one more project. Access is
+          the tokens, which were a section of Settings. */}
       <li className="mt-auto pt-12">
+        <Item
+          label="Access"
+          lit={location.route.name === "access"}
+          to={{ ...location, route: { name: "access" } }}
+          onClick={() => go({ ...location, route: { name: "access" } })}
+          bare
+        />
+      </li>
+      <li>
         <Item
           label="Settings"
           lit={location.route.name === "settings"}

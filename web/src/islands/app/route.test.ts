@@ -95,6 +95,15 @@ describe("href", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  // The tokens' own page; /access/{code} under it is the server's, and never comes here.
+  it("reads /access as the tokens' page, and writes it back", () => {
+    window.history.replaceState(null, "", "/access");
+    const at = read();
+    expect(at.route).toEqual({ name: "access" });
+    expect(href(at)).toBe("/access");
+    window.history.replaceState(null, "", "/");
+  });
+
   // Snoozed was a view once; a link to it is a link to the list its tasks are at the end of.
   it("reads the old snoozed view, and an unknown one, as todo", () => {
     window.history.replaceState(null, "", "/?view=snoozed");

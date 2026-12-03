@@ -371,6 +371,17 @@ describe("Nav", () => {
     expect(onGo).toHaveBeenCalledTimes(1);
   });
 
+  /** The tokens' page, at the foot beside Settings rather than a section inside it. */
+  it("has Access at the foot, above Settings", async () => {
+    mount(<Nav location={at([])} onGo={vi.fn()} />);
+    const access = await within(rail()).findByRole("link", { name: "Access" });
+    expect(access.getAttribute("href")).toBe("/access");
+    const links = within(rail())
+      .getAllByRole("link")
+      .map((a) => a.textContent);
+    expect(links.indexOf("Access")).toBe(links.indexOf("Settings") - 1);
+  });
+
   it("gives projects a pencil, and has no All", async () => {
     mount(<Nav location={at([])} onGo={vi.fn()} />);
     await waitFor(() => screen.getAllByRole("button", { name: "Edit Main" }));

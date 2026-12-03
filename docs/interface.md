@@ -391,7 +391,7 @@ copies both, which were pasted into an agent one after the other every time a ta
 over. The dialog's own foot has **+30 minutes** and **Revoke**, so more time or none is a press
 away while it is still open.
 
-The token is listed under Settings → Tokens while it works, to revoke, and for an hour after it
+The token is listed under Access while it works, to revoke, and for an hour after it
 stops, with **Extend**: another thirty minutes, from when it would have stopped or from now if it
 already has, so an agent that ran out mid-task goes on with the token it has rather than a new
 link. An hour past, or once revoked, it leaves the list, and the sweep deletes it: kept longer,

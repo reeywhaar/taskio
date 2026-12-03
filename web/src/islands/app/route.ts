@@ -11,7 +11,9 @@ export type Route =
   | { name: "list" }
   /** comment is one of its comments by number, from a link to 8qw4tz9k#3: /t/8qw4tz9k#c3. */
   | { name: "task"; id: string; comment?: number }
-  | { name: "settings" };
+  | { name: "settings" }
+  /** The tokens: how anything that is not a browser gets in. */
+  | { name: "access" };
 
 /**
  * Which list is on screen.
@@ -48,6 +50,8 @@ export function read(): Location {
 
 function readRoute(path: string, hash = ""): Route {
   if (path === "/settings") return { name: "settings" };
+  // Bare: /access/{code} is the server's, an agent's link, and never reaches the app.
+  if (path === "/access") return { name: "access" };
   const task = /^\/t\/([0-9a-zA-Z]{4,8})$/.exec(path);
   if (task?.[1]) {
     const comment = Number(/^#c(\d+)$/.exec(hash)?.[1]) || undefined;
@@ -138,6 +142,7 @@ export function title(
   names: { project?: string; group?: string } = {},
 ): string {
   if (location.route.name === "settings") return `Settings :: ${NAME}`;
+  if (location.route.name === "access") return `Access :: ${NAME}`;
   const { tags } = location.filters;
   const lit = names.group ?? tags.join(", ");
   const where = [lit, names.project].filter(Boolean).join(" • ");
@@ -150,7 +155,9 @@ export function href(location: Location): string {
       ? `/t/${location.route.id}`
       : location.route.name === "settings"
         ? "/settings"
-        : "/";
+        : location.route.name === "access"
+          ? "/access"
+          : "/";
 
   const params = new URLSearchParams();
   // First, because it is the widest thing the URL says: everything after it is inside it.

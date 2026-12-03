@@ -32,7 +32,7 @@ import { TaskDialog } from "@app/islands/app/TaskDialog";
 import { useHeldOrder, type Moved } from "@app/islands/app/held";
 import { BulkBar, selectAll } from "@app/islands/app/BulkBar";
 import { Elsewhere } from "@app/islands/app/Elsewhere";
-import { Settings } from "@app/islands/app/Settings";
+import { Access, Settings } from "@app/islands/app/Settings";
 import {
   printAnd,
   scrollToOffset,
@@ -60,6 +60,13 @@ export function App() {
     return (
       <Shell location={location} onGo={go}>
         <Settings />
+      </Shell>
+    );
+  }
+  if (location.route.name === "access") {
+    return (
+      <Shell location={location} onGo={go}>
+        <Access />
       </Shell>
     );
   }

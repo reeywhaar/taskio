@@ -62,7 +62,7 @@ make the rest. The same text lives at [docs/api.md](docs/api.md).
 curl -H "Authorization: Bearer tk_…" "$TASKIO/api/tasks?tags=and(home,chores)"
 ```
 
-Tokens come from **Settings → Tokens** in the app, or from the machine running it:
+Tokens come from **Access** in the app, or from the machine running it:
 
 ```sh
 docker exec taskio token create --user misha --label claude

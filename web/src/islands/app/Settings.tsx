@@ -53,11 +53,25 @@ export function Settings() {
           <Pins />
           <Storage />
         </div>
-        <Tokens />
         {/* Beside the sessions: both are how this account is got into, and a password changed
             signs every other session out. */}
         <Account />
         <Sessions />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The tokens, on a page of their own: how anything that is not a browser gets in. They were a
+ * section of Settings, among the account's own preferences, and with an agent let in every day
+ * the list is one to come back to rather than a setting set once.
+ */
+export function Access() {
+  return (
+    <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 py-4 md:px-6">
+        <Tokens />
       </div>
     </div>
   );

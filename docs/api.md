@@ -13,7 +13,7 @@ Every request carries a token.
 curl -H "Authorization: Bearer tk_…" "$TASKIO/api/tasks"
 ```
 
-Get one from **Settings → Tokens** in the app, or from the machine running it:
+Get one from **Access** in the app, or from the machine running it:
 
 ```sh
 docker exec taskio token create --user misha --label claude
