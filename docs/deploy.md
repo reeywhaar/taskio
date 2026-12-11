@@ -243,13 +243,15 @@ nothing to authenticate with and nothing to point at. It can only hand over one 
 
 ### A copy goes out on meaningful content change, and at no other time
 
-The loop looks every half hour and sends only when something was actually written since the
-last archive the agent accepted.
+The loop looks every twelve hours and sends only when something was actually written since the
+last archive the agent accepted. Tasks come and go, so at most half a day of them is at stake.
 
-Meaningful excludes two things. A session's `last_seen_at` and a token's `last_used_at` are the
-process noticing itself rather than somebody writing something down. And a save that sets
-identical values is not a change: content updates carry their own comparison in the `WHERE`
-clause, so `RowsAffected` is zero when nothing differed.
+Meaningful excludes three things. A session's `last_seen_at` and address and a token's
+`last_used_at` are the process noticing itself rather than somebody writing something down.
+Agent access is throwaway: issuing, extending, narrowing, revoking or sweeping an access link or
+its token sends nothing. And a save that sets identical values is not a change: content updates
+carry their own comparison in the `WHERE` clause, so `RowsAffected` is zero when nothing
+differed.
 
 A restart sends one archive, because a process that has just started may be on a volume nobody
 has a copy of yet.
