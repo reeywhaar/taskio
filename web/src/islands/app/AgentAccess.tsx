@@ -269,12 +269,14 @@ export function AgentAccessDialog({
             minutes. The token works until {clock(stops)}{" "}
             <span className="tabular-nums">({left(stops, now)})</span>.
             {/* Beside the time it moves, where the eye already is, rather than at the foot of
-                the dialog: drawn as the New tag pill is, a thing that adds. */}
+                the dialog: drawn as the New tag pill is, a thing that adds. The arrow is set
+                rather than left to the browser, which shows a text caret over a button's words
+                while it is disabled for the request. */}
             <button
               type="button"
               disabled={extend.isPending}
               onClick={() => extend.mutate()}
-              className="ml-1.5 inline-flex items-center rounded-full border-[1.5px] border-dashed border-line px-2 py-px text-xs text-muted hover:border-faint hover:text-fg disabled:opacity-50"
+              className="ml-1.5 inline-flex cursor-default items-center rounded-full border-[1.5px] border-dashed border-line px-2 py-px text-xs text-muted select-none hover:border-faint hover:text-fg disabled:opacity-50"
             >
               +30 minutes
             </button>
