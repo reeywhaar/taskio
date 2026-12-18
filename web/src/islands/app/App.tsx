@@ -46,6 +46,11 @@ import {
 export function App() {
   const { location, go, replace, close } = useLocation();
   useLive();
+  /**
+   * The tasks picked on the list, or null when not picking. Held here rather than in the list
+   * so the phone's bar, which belongs to the rail, can let an agent in on them too.
+   */
+  const [selection, setSelection] = useState<string[] | null>(null);
 
   // A tags value the pills cannot represent can only have come from outside. It is dropped and
   // the URL rewritten, so the address bar never shows a filter that is not in effect.
@@ -72,8 +77,15 @@ export function App() {
   }
 
   return (
-    <Shell location={location} onGo={go}>
-      <List location={location} onGo={go} onReplace={replace} onClose={close} />
+    <Shell location={location} onGo={go} picked={selection}>
+      <List
+        location={location}
+        onGo={go}
+        onReplace={replace}
+        onClose={close}
+        selection={selection}
+        setSelection={setSelection}
+      />
     </Shell>
   );
 }
@@ -81,10 +93,12 @@ export function App() {
 function Shell({
   location,
   onGo,
+  picked = null,
   children,
 }: {
   location: Location;
   onGo: (next: Location) => void;
+  picked?: string[] | null;
   children: React.ReactNode;
 }) {
   // Two columns that scroll on their own above the breakpoint: the page itself does not move,
@@ -92,7 +106,7 @@ function Shell({
   // is what a phone expects and what leaves room for a list at all.
   return (
     <div className="flex min-h-dvh flex-col md:h-dvh md:min-h-0 md:flex-row md:overflow-hidden">
-      <Nav location={location} onGo={onGo} />
+      <Nav location={location} onGo={onGo} picked={picked} />
       <main className="flex min-w-0 flex-1 flex-col md:overflow-hidden">
         {children}
       </main>
@@ -105,18 +119,24 @@ function List({
   onGo,
   onReplace,
   onClose,
+  selection,
+  setSelection,
 }: {
   location: Location;
   onGo: (next: Location) => void;
   onReplace: (next: Location) => void;
   onClose: (fallback: Location) => void;
+  selection: string[] | null;
+  setSelection: React.Dispatch<React.SetStateAction<string[] | null>>;
 }) {
   const client = useQueryClient();
   const behind = useBehind();
   const { filters, route } = location;
   const { view } = filters;
   const where = useWhere(filters.project, filters.tags);
-  const [selection, setSelection] = useState<string[] | null>(null);
+  // Picking ends with the list: Settings and back is a fresh list, as it was when this was the
+  // list's own state.
+  useEffect(() => () => setSelection(null), [setSelection]);
   /**
    * The bar is on its way out.
    *
@@ -462,9 +482,11 @@ function List({
           <div className="flex items-center gap-1.5 sm:gap-2">
             {/* Here from the breakpoint the rail shows up at; below it, in the phone's bar,
                 where the toolbar had no room left for it. */}
+            {/* While picking, the link is for the tasks picked: "check" and their ids come with it. */}
             <AgentAccess
               project={where.project}
               group={where.group}
+              tasks={selection ?? undefined}
               trigger={(open) => (
                 <Button size="bar" className="max-md:hidden" onClick={open}>
                   Agent access
@@ -602,8 +624,6 @@ function List({
           tags={tags.data?.tags ?? []}
           view={filters.view}
           project={filters.project}
-          agentProject={where.project}
-          agentGroup={where.group}
           leaving={leaving}
           onLeft={() => {
             setLeaving(false);

@@ -165,6 +165,37 @@ describe("AgentAccess", () => {
     );
   });
 
+  /** Pressed while picking, it is for the tasks picked; with none picked, for the list. */
+  it("is for the tasks picked when the list is picking", async () => {
+    const { unmount } = mount(
+      <AgentAccess
+        project={side}
+        group={undefined}
+        tasks={["s511kxe8", "2h1gm9bs"]}
+        trigger={(show) => <button onClick={show}>Agent access</button>}
+      />,
+    );
+    open();
+    expect(await screen.findByText("check s511kxe8, 2h1gm9bs")).toBeDefined();
+    unmount();
+
+    mount(
+      <AgentAccess
+        project={side}
+        group={undefined}
+        tasks={[]}
+        trigger={(show) => <button onClick={show}>Agent access</button>}
+      />,
+    );
+    open();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Link").textContent).toBe(
+        "https://taskio.example.com/access/abc",
+      ),
+    );
+    expect(screen.queryByText(/^check /)).toBeNull();
+  });
+
   /** More time, or none, while the dialog that made the token is still open. */
   it("extends and revokes from the dialog", async () => {
     const onClose = vi.fn();

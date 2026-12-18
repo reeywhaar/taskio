@@ -61,11 +61,14 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export function AgentAccess({
   project,
   group,
+  tasks,
   trigger,
 }: {
   project: Project | undefined;
   /** The group on screen: the page asks the agent to keep to its tags. */
   group: Group | undefined;
+  /** The tasks picked on the list, if any: the link then comes with "check" and their ids. */
+  tasks?: string[];
   trigger: (open: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -77,6 +80,7 @@ export function AgentAccess({
         onClose={() => setOpen(false)}
         project={project}
         group={group}
+        tasks={tasks?.length ? tasks : undefined}
       />
     </>
   );

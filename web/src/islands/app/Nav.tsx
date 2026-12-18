@@ -42,9 +42,12 @@ import { href, title, type Location } from "@app/islands/app/route";
 export function Nav({
   location,
   onGo,
+  picked = null,
 }: {
   location: Location;
   onGo: (next: Location) => void;
+  /** The tasks picked on the list, which the bar's Agent access is then for. */
+  picked?: string[] | null;
 }) {
   const [open, setOpen] = useState(false);
   /**
@@ -364,6 +367,7 @@ export function Nav({
           <AgentAccess
             project={opened}
             group={current}
+            tasks={picked ?? undefined}
             trigger={(show) => (
               <button
                 type="button"
