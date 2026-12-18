@@ -14,11 +14,11 @@ import { TaskId } from "@app/islands/app/TaskId";
  * Everything else in the card is a control in its own right — the mark, the id, a link in the
  * description — and each stops the click from reaching the card behind it.
  *
- * Marking a task done lives at the right as a mark, and while a selection is being made the
- * selection's box stands in that same place — there is nothing to mark done from a row somebody
- * is picking, and a box added on the left is a column that moves every row sideways when Select
- * is pressed. The left column carries what the task is: its id, whether it is pinned, what it is
- * worth. See docs/interface.md.
+ * Marking a task done lives at the right as a mark. Picking lives at the left, as a box in the
+ * first column, before the id: always there and always drawn, so ticking one is how a selection
+ * starts and nothing moves when it does. While picking, the mark keeps its place but is not drawn: there is
+ * nothing to mark done from a row somebody is picking. The left column carries what the task
+ * is: its id, whether it is pinned, what it is worth. See docs/interface.md.
  *
  * The mark, the id and the title's first line share one band the height of that line, and each
  * centres inside it. They are three different font sizes, so aligning their tops puts them on
@@ -44,7 +44,7 @@ const UNPINNED = "flex items-center rounded-md p-0.5 text-base text-faint";
 export function TaskRow({
   task,
   apart = false,
-  selectable = false,
+  picking = false,
   selected = false,
   onSelect,
   onOpen,
@@ -58,7 +58,8 @@ export function TaskRow({
   still?: boolean;
   /** Set on the first row of a new run, which is where the wider gap goes. */
   apart?: boolean;
-  selectable?: boolean;
+  /** Something is picked: the card picks rather than opens, and every row shows its box. */
+  picking?: boolean;
   selected?: boolean;
   onSelect?: (id: string) => void;
   onOpen?: (id: string) => void;
@@ -122,7 +123,7 @@ export function TaskRow({
         if (window.getSelection()?.toString()) return;
         // While picking, the card picks. Opening a task from a row somebody is ticking is the
         // wrong half of a mode, and the box is a small target to have to hit.
-        if (selectable) onSelect?.(task.id);
+        if (picking) onSelect?.(task.id);
         else onOpen?.(task.id);
       }}
       // Three columns wide, two rows narrow: on a phone the column and the mark took 100px of
@@ -147,93 +148,122 @@ export function TaskRow({
 
       {/* 68px above the breakpoint, so every title starts in the same place: "11 months ago"
           measures 63 and the id under it 58. A row across the top below it. */}
-      <span
-        className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 sm:w-17 sm:shrink-0 sm:flex-col sm:items-start sm:gap-0"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="flex h-6 items-center">
-          {still ? (
-            <span className="inline-block w-[8ch] font-mono text-xs tabular-nums text-faint">
-              {task.id}
-            </span>
-          ) : (
-            <TaskId id={task.id} />
-          )}
-        </span>
-
-        {/* Small and tucked under the id: a thing to notice, not to read. One in the bin
-            says so instead — it is not waiting for anybody. Exact time in the tooltip. */}
-        {until ? (
-          <time
-            dateTime={new Date(until * 1000).toISOString()}
-            title={`Snoozed until ${new Date(until * 1000).toLocaleString()}`}
-            className="text-[9px] leading-3 whitespace-nowrap text-faint sm:mt-0.5 sm:mb-2"
+      {/* The cell is the card's like the rest of it: a press on its empty part, the age or the
+          number opens the task, or picks it while picking. Only its controls keep their
+          presses. */}
+      <span className="col-start-1 row-start-1 flex min-w-0 items-start gap-3">
+        {/* The box, first. A row that cannot be picked — a search result from elsewhere —
+            keeps the room, so its id lines up with the rows above it. A label, so the room
+            around the box ticks it too; it reports the tick itself and stops the press, or
+            the card would report a second one and the row toggle back to where it started. */}
+        {still ? null : onSelect ? (
+          <label
+            className="flex h-6 w-4 shrink-0 cursor-pointer items-center"
+            onClick={(e) => e.stopPropagation()}
           >
-            {ahead(until)}
-          </time>
+            <input
+              type="checkbox"
+              aria-label="Select"
+              checked={selected}
+              onChange={() => onSelect(task.id)}
+              className="size-4"
+            />
+          </label>
         ) : (
-          <time
-            dateTime={new Date(at * 1000).toISOString()}
-            title={`${
-              binned ? "Deleted" : finished ? "Done" : "Last poked"
-            } ${new Date(at * 1000).toLocaleString()}`}
-            className={`text-[9px] leading-3 whitespace-nowrap sm:mt-0.5 sm:mb-2 ${
-              binned ? "text-accent" : age
-            }`}
-          >
-            {binned ? "deleted" : ago(at)}
-          </time>
+          <span className="w-4 shrink-0" />
         )}
+        <span className="flex min-w-0 items-center gap-2 sm:w-17 sm:shrink-0 sm:flex-col sm:items-start sm:gap-0">
+          <span
+            className="flex h-6 items-center"
+            // The id copies, and that is all a press on it does.
+            onClick={(e) => e.stopPropagation()}
+          >
+            {still ? (
+              <span className="inline-block w-[8ch] font-mono text-xs tabular-nums text-faint">
+                {task.id}
+              </span>
+            ) : (
+              <TaskId id={task.id} />
+            )}
+          </span>
 
-        {/* Under the id, where the column is already as wide as eight characters and nothing
+          {/* Small and tucked under the id: a thing to notice, not to read. One in the bin
+            says so instead — it is not waiting for anybody. Exact time in the tooltip. */}
+          {until ? (
+            <time
+              dateTime={new Date(until * 1000).toISOString()}
+              title={`Snoozed until ${new Date(until * 1000).toLocaleString()}`}
+              className="text-[9px] leading-3 whitespace-nowrap text-faint sm:mt-0.5 sm:mb-2"
+            >
+              {ahead(until)}
+            </time>
+          ) : (
+            <time
+              dateTime={new Date(at * 1000).toISOString()}
+              title={`${
+                binned ? "Deleted" : finished ? "Done" : "Last poked"
+              } ${new Date(at * 1000).toLocaleString()}`}
+              className={`text-[9px] leading-3 whitespace-nowrap sm:mt-0.5 sm:mb-2 ${
+                binned ? "text-accent" : age
+              }`}
+            >
+              {binned ? "deleted" : ago(at)}
+            </time>
+          )}
+
+          {/* Under the id, where the column is already as wide as eight characters and nothing
             else is using the room. The pin leads, because it is what the list sorts by first
             and it carries the weight to match: set, it is a filled capsule like a set number. */}
-        <span className="flex items-center gap-1">
-          {still ? (
-            task.pinned ? (
-              <span aria-label="Pinned" className={PINNED}>
+          <span className="flex items-center gap-1">
+            {still ? (
+              task.pinned ? (
+                <span aria-label="Pinned" className={PINNED}>
+                  <PinIcon />
+                </span>
+              ) : task.priority !== 0 ? (
+                <span aria-hidden="true" className={`${UNPINNED} opacity-40`}>
+                  <PinIcon />
+                </span>
+              ) : null
+            ) : (
+              <button
+                type="button"
+                hidden={!onTogglePinned}
+                aria-label={task.pinned ? "Unpin" : "Pin"}
+                title={task.pinned ? "Unpin" : "Pin"}
+                aria-pressed={task.pinned}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePinned?.(task);
+                }}
+                // Unpinned, it is faint, and on a row with a number it stays half there rather
+                // than gone: the number beside it would otherwise start where a pin is on the
+                // rows around it, and the column would not line up. At nought there is nothing
+                // beside it, so it waits for a pointer like the nought does.
+                className={
+                  task.pinned
+                    ? PINNED
+                    : `${UNPINNED} hover:bg-line group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 ${
+                        task.priority !== 0 ? "opacity-40" : "opacity-0"
+                      }`
+                }
+              >
                 <PinIcon />
-              </span>
-            ) : task.priority !== 0 ? (
-              <span aria-hidden="true" className={`${UNPINNED} opacity-40`}>
-                <PinIcon />
-              </span>
-            ) : null
-          ) : (
-            <button
-              type="button"
-              hidden={!onTogglePinned}
-              aria-label={task.pinned ? "Unpin" : "Pin"}
-              title={task.pinned ? "Unpin" : "Pin"}
-              aria-pressed={task.pinned}
-              onClick={() => onTogglePinned?.(task)}
-              // Unpinned, it is faint, and on a row with a number it stays half there rather
-              // than gone: the number beside it would otherwise start where a pin is on the
-              // rows around it, and the column would not line up. At nought there is nothing
-              // beside it, so it waits for a pointer like the nought does.
-              className={
-                task.pinned
-                  ? PINNED
-                  : `${UNPINNED} hover:bg-line group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 ${
-                      task.priority !== 0 ? "opacity-40" : "opacity-0"
-                    }`
-              }
-            >
-              <PinIcon />
-            </button>
-          )}
+              </button>
+            )}
 
-          {/* A nought on every row is a column of noughts that says nothing, so it keeps out of
+            {/* A nought on every row is a column of noughts that says nothing, so it keeps out of
               the way until somebody points at the row. */}
-          <span
-            className={`inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 text-xs font-medium tabular-nums ${
-              task.priority === 0
-                ? "bg-line text-muted opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100"
-                : "wash"
-            }`}
-            title={`Priority ${task.priority}`}
-          >
-            {task.priority}
+            <span
+              className={`inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 text-xs font-medium tabular-nums ${
+                task.priority === 0
+                  ? "bg-line text-muted opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100"
+                  : "wash"
+              }`}
+              title={`Priority ${task.priority}`}
+            >
+              {task.priority}
+            </span>
           </span>
         </span>
       </span>
@@ -303,29 +333,8 @@ export function TaskRow({
         />
       ) : null}
 
-      {/* The box stands where the mark stands, and the two are the same size, so pressing
-          Select changes what is in that slot and moves nothing. Beside the id it was a seventh
-          column appearing on the left, which pushed every row's contents sideways the moment a
-          selection began — and there was already a control here doing nothing while picking.
-
-          The box reports the tick itself; without stopping the click the card behind it
-          reports a second one and the row toggles back to where it started. */}
-      {still ? null : selectable ? (
-        <span
-          className={`relative z-10 col-start-2 row-start-1 flex h-6 w-8 shrink-0 items-center justify-center justify-self-end rounded-md sm:col-start-3 ${
-            picture ? "top-1 right-1 bg-bg/85" : ""
-          }`}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <input
-            type="checkbox"
-            aria-label="Select"
-            checked={selected}
-            onChange={() => onSelect?.(task.id)}
-            className="size-4"
-          />
-        </span>
-      ) : (
+      {/* Kept in its place while picking, so the title keeps its width, and not drawn. */}
+      {still ? null : (
         <button
           type="button"
           hidden={!onToggleDone}
@@ -343,7 +352,7 @@ export function TaskRow({
           // Quiet either way: putting a task back is no more the point of the row than ticking it.
           className={`relative z-10 col-start-2 row-start-1 flex h-6 w-8 shrink-0 items-center justify-center justify-self-end rounded-md text-lg text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-line hover:text-fg focus-visible:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100 sm:col-start-3 ${
             picture ? "top-1 right-1 bg-bg/85" : ""
-          }`}
+          } ${picking ? "invisible" : ""}`}
         >
           {finished ? <UndoIcon /> : <CheckIcon />}
         </button>

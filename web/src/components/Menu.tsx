@@ -4,11 +4,11 @@ import { Button } from "@app/components/Button";
 import { ChevronDownIcon } from "@app/components/icons/Icon";
 
 /**
- * A button that opens a short list of more buttons, above it.
+ * A button that opens a short list of more buttons, below it.
  *
- * Above, because the one place it is used is a bar at the foot of the screen. No ellipsis on the
- * label: opening a menu asks nothing, and the chevron already says a list is coming. It closes on
- * a choice, on Escape, and on a press anywhere else.
+ * Below, because the one place it is used is the toolbar at the head of the list. No ellipsis on
+ * the label: opening a menu asks nothing, and the chevron already says a list is coming. It
+ * closes on a choice, on Escape, and on a press anywhere else.
  */
 export function Menu({
   label,
@@ -54,7 +54,7 @@ export function Menu({
       {open ? (
         <div
           role="menu"
-          className="aloft absolute right-0 bottom-full z-40 mb-1.5 flex min-w-32 flex-col rounded-lg bg-bg p-1"
+          className="aloft absolute top-full left-0 z-40 mt-1.5 flex min-w-32 flex-col rounded-lg bg-bg p-1"
         >
           {children(() => setOpen(false))}
         </div>

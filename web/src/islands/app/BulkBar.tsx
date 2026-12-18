@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   postTasksBulkDelete,
@@ -22,8 +22,8 @@ import { SelectionDialog } from "@app/islands/app/SelectionDialog";
 
 /**
  * Select all: the rows on screen added to the selection, or taken back out of it when they are
- * all in it already. Only those rows either way, because a selection can span views and a search
- * into another project, and neither press should lose what was picked somewhere else.
+ * all in it already. Only those rows either way, because a selection can span projects and
+ * searches, and neither press should lose what was picked somewhere else.
  */
 export function selectAll(current: string[], here: string[]): string[] {
   return here.every((id) => current.includes(id))
@@ -32,7 +32,7 @@ export function selectAll(current: string[], here: string[]): string[] {
 }
 
 /**
- * A bar under the list, one request per action.
+ * The toolbar's row while picking, one request per action.
  *
  * Delete asks for confirmation and nothing else does. It is reversible now — a deleted task
  * goes to the finished list and can be put back from there — but it is still the one action
@@ -53,9 +53,7 @@ export function BulkBar({
   onCancel,
   onSelectAll,
   everything = false,
-  leaving = false,
-  onLeft,
-  onHeight,
+  access,
 }: {
   ids: string[];
   /** The selected tasks the list can actually show, which is what the tag cloud counts. One
@@ -72,13 +70,8 @@ export function BulkBar({
   onSelectAll?: () => void;
   /** Whether the selection is already every row on screen. */
   everything?: boolean;
-  /** Sliding back out. The bar cannot delay its own unmount, so the list keeps it while this
-   *  is set and takes it away when onLeft says the animation is over. */
-  leaving?: boolean;
-  onLeft?: () => void;
-  /** How tall it is, so the list can put that much room at the end of itself and scroll its
-   *  last row out from under this. Measured rather than assumed: it wraps at narrow widths. */
-  onHeight?: (px: number) => void;
+  /** Agent access for what is picked, at the end, where it stands outside picking too. */
+  access?: ReactNode;
 }) {
   // One prompt at a time, and both of them are dialogs. See the note on the bar below.
   const [asking, setAsking] = useState<
@@ -102,29 +95,6 @@ export function BulkBar({
     window.setTimeout(() => setCopied(false), 1200);
   };
 
-  /**
-   * How much room the list has to keep at the end of itself.
-   *
-   * Nothing, once it is leaving: the bar slides rather than shrinks, so it measures its full
-   * height all the way out, and the room kept for it stayed behind as a band of empty ground
-   * under the last row until the unmount took it in one step.
-   */
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = box.current;
-    if (!el || !onHeight) return;
-    const tell = () =>
-      onHeight(leaving ? 0 : el.getBoundingClientRect().height);
-    tell();
-    const watch = new ResizeObserver(tell);
-    watch.observe(el);
-    return () => {
-      watch.disconnect();
-      // Gone, so the room it needed goes with it.
-      onHeight(0);
-    };
-  }, [onHeight, leaving]);
-
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -136,193 +106,153 @@ export function BulkBar({
   };
 
   return (
-    // bar-sized buttons, because this is a row of controls and not a row beside a field: at the
-    // field size each has an 80px floor under its width, and six of those is a wall.
+    // Compact buttons, because eight controls at bar size wrapped to a second line. The row they
+    // stand in keeps the toolbar's height, so picking swaps one row for the other and moves
+    // nothing under it.
     //
-    // Nothing is asked for in here any more. A prompt that stood in the bar's own row — a field
-    // and the two buttons answering it — was taller than the buttons it replaced, so opening one
-    // grew the bar and shuffled the list underneath it. Both prompts are dialogs, and the bar is
-    // one height for as long as it is on screen.
-    //
-    // It casts further than a card does, because it is the thing at the foot of the screen
-    // rather than one more row: at the same height as what is above it, it reads as a card
-    // somebody left at the end of the list.
-    //
-    // Over the list, at either width, and never in the flow beside it. Above the breakpoint it
-    // used to stand below the scrolling box, which took its height off the list: the rows ended
-    // where the bar began, and that is the list being cut short by it. The list runs to the foot
-    // of the page now and its rows pass under this, with as much room at the end as the bar is
-    // tall so the last of them can still be scrolled out from under it.
-    //
-    // Sticky below the breakpoint, where the window is what scrolls, and absolute above it,
-    // where the list has a scrolling box of its own and the foot of the page is the foot of that
-    // box's container rather than of the document.
-    //
-    // Flush with the bottom edge, and square where it meets it. A rounded corner floating twelve
-    // pixels above the foot of the screen is a card that has been left there; a bar that runs
-    // into the edge is something docked, which is what this is.
-    //
-    // Two elements, because the bar has to line up with the cards above it and they are inside
-    // the list's padding. One element carrying both the width and the ground drew a bar hanging
-    // six pixels past the rows on either side — the outer one is the list's box, the inner one
-    // is the bar, and they are the same width now by construction rather than by arithmetic.
-    <div
-      ref={box}
-      // Its own animation, not one of a child's — the pills inside have transitions of their
-      // own, and any of them ending would otherwise be read as the bar having gone.
-      onAnimationEnd={(e) => {
-        if (leaving && e.target === e.currentTarget) onLeft?.();
-      }}
-      className={`${
-        leaving ? "undock" : "dock"
-      } sticky inset-x-0 bottom-0 z-30 mx-auto w-full max-w-3xl px-3 md:absolute md:px-6`}
-    >
-      {/* Two groups: the actions wrap among themselves, and what is not an action stays on
-          the first line at the end rather than falling to a line of its own. On a phone it
-          is that line, above them: beside them it took half the width and stacked them four
-          rows deep. */}
-      <div className="aloft flex flex-col-reverse gap-2 rounded-t-lg bg-bg px-3 py-2 sm:flex-row sm:items-start">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-          <Button
-            size="compact"
-            disabled={busy || ids.length === 0}
-            onClick={() =>
-              run(() =>
-                view === "done"
-                  ? postTasksBulkTodo(ids)
-                  : postTasksBulkDone(ids),
-              )
-            }
-          >
-            {view === "done" ? "Mark as todo" : "Mark done"}
-          </Button>
-          {/* Both, always. The view fixes the status every selected task has — a todo list is
+    // Nothing is asked for in here: every prompt is a dialog, so the row is one height for as
+    // long as it is on screen.
+    <>
+      {/* The actions wrap among themselves; the count, Agent access and the close keep together
+          at the end, on the first line that has room for them. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-2">
+        <Button
+          size="compact"
+          disabled={busy || ids.length === 0}
+          onClick={() =>
+            run(() =>
+              view === "done" ? postTasksBulkTodo(ids) : postTasksBulkDone(ids),
+            )
+          }
+        >
+          {view === "done" ? "Mark as todo" : "Mark done"}
+        </Button>
+        {/* Both, always. The view fixes the status every selected task has — a todo list is
               all todos — but it fixes nothing about pinning: a todo list holds pinned and
               unpinned tasks side by side, and a selection spanning both needs to say which. */}
+        <Button
+          size="compact"
+          disabled={busy || ids.length === 0}
+          onClick={() => run(() => postTasksBulkPinned(ids, true))}
+        >
+          Pin
+        </Button>
+        <Button
+          size="compact"
+          disabled={busy || ids.length === 0}
+          onClick={() => run(() => postTasksBulkPinned(ids, false))}
+        >
+          Unpin
+        </Button>
+        {/* Not in the done view, where every row's age is when it was finished. */}
+        {view === "done" ? null : (
           <Button
             size="compact"
             disabled={busy || ids.length === 0}
-            onClick={() => run(() => postTasksBulkPinned(ids, true))}
+            onClick={() => run(() => postTasksBulkPoke(ids))}
           >
-            Pin
+            Poke
           </Button>
-          <Button
-            size="compact"
-            disabled={busy || ids.length === 0}
-            onClick={() => run(() => postTasksBulkPinned(ids, false))}
-          >
-            Unpin
-          </Button>
-          {/* Not in the done view, where every row's age is when it was finished. */}
-          {view === "done" ? null : (
-            <Button
-              size="compact"
-              disabled={busy || ids.length === 0}
-              onClick={() => run(() => postTasksBulkPoke(ids))}
-            >
-              Poke
-            </Button>
-          )}
-          <Button
-            size="compact"
-            disabled={busy || ids.length === 0}
-            onClick={() => setAsking("tag")}
-          >
-            Tag…
-          </Button>
-          <Button
-            size="compact"
-            disabled={ids.length === 0}
-            onClick={() => void copyIds()}
-          >
-            {copied ? "Copied" : "Copy ids"}
-          </Button>
-          {/* The ones used least, behind one button: ten across wrapped the bar to a second line
+        )}
+        <Button
+          size="compact"
+          disabled={busy || ids.length === 0}
+          onClick={() => setAsking("tag")}
+        >
+          Tag…
+        </Button>
+        <Button
+          size="compact"
+          disabled={ids.length === 0}
+          onClick={() => void copyIds()}
+        >
+          {copied ? "Copied" : "Copy ids"}
+        </Button>
+        {/* The ones used least, behind one button: ten across wrapped the bar to a second line
               on any window narrower than a laptop's with the rail open. Delete among them because
-              it asks first anyway, so a menu in front of it costs one press, not a mistake. Open
-              with nothing selected, since Select all is in it; the rest wait for a selection. */}
-          <Menu label="More">
-            {(close) => (
-              <>
-                {onSelectAll ? (
-                  <MenuItem
-                    onClick={() => {
-                      close();
-                      onSelectAll();
-                    }}
-                  >
-                    {everything ? "Select none" : "Select all"}
-                  </MenuItem>
-                ) : null}
+              it asks first anyway, so a menu in front of it costs one press, not a mistake. */}
+        <Menu label="More" disabled={ids.length === 0}>
+          {(close) => (
+            <>
+              {onSelectAll ? (
                 <MenuItem
-                  disabled={ids.length === 0}
                   onClick={() => {
                     close();
-                    setAsking("priority");
+                    onSelectAll();
                   }}
                 >
-                  Priority
+                  {everything ? "Select none" : "Select all"}
                 </MenuItem>
-                <MenuItem
-                  disabled={busy || ids.length === 0}
-                  onClick={() => {
-                    close();
-                    setAsking("project");
-                  }}
-                >
-                  Move…
-                </MenuItem>
-                <MenuItem
-                  danger
-                  disabled={busy || ids.length === 0}
-                  onClick={async () => {
-                    close();
-                    const yes = await confirm({
-                      title: `Delete ${ids.length} tasks?`,
-                      message:
-                        "They go to the finished list, where you can put them back.",
-                      confirm: "Delete",
-                      danger: true,
-                    });
-                    if (yes) void run(() => postTasksBulkDelete(ids));
-                  }}
-                >
-                  Delete…
-                </MenuItem>
-              </>
-            )}
-          </Menu>
-        </div>
+              ) : null}
+              <MenuItem
+                disabled={ids.length === 0}
+                onClick={() => {
+                  close();
+                  setAsking("priority");
+                }}
+              >
+                Priority
+              </MenuItem>
+              <MenuItem
+                disabled={busy || ids.length === 0}
+                onClick={() => {
+                  close();
+                  setAsking("project");
+                }}
+              >
+                Move…
+              </MenuItem>
+              <MenuItem
+                danger
+                disabled={busy || ids.length === 0}
+                onClick={async () => {
+                  close();
+                  const yes = await confirm({
+                    title: `Delete ${ids.length} tasks?`,
+                    message:
+                      "They go to the finished list, where you can put them back.",
+                    confirm: "Delete",
+                    danger: true,
+                  });
+                  if (yes) void run(() => postTasksBulkDelete(ids));
+                }}
+              >
+                Delete…
+              </MenuItem>
+            </>
+          )}
+        </Menu>
 
-        {/* On a phone this is the top line: the count at its start, the controls at its end,
-            rather than all three bunched at the right over a line of empty bar. */}
-        <div className="flex shrink-0 items-center gap-2">
-          {/* What the row is about, at the end of it and out of the way of the hands: every
-            control here is reached from the left, and the two things that are not controls at
-            all sit past them. It counts what is in front of somebody, which is a different
-            thing from a workload number pinned to a tab. */}
-          {/* Pressed, it lists them: a selection can span views and projects, so most of it
-            may be nowhere on screen. */}
-          <Button
-            size="compact"
-            variant="link"
-            className="-order-1 mr-auto whitespace-nowrap sm:order-none sm:mr-0"
-            disabled={ids.length === 0}
-            onClick={() => setAsking("list")}
-          >
-            {ids.length} selected
-          </Button>
-
-          {/* Where a close goes. It is the one thing here that does nothing to the selection. */}
-          <button
-            type="button"
-            aria-label="Stop selecting"
-            title="Stop selecting"
-            onClick={onCancel}
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-line hover:text-fg"
-          >
-            <CrossIcon />
-          </button>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {access}
+          {/* What the row is about, and the way out of it, as one pill at the end, raised as
+              the buttons beside it and the tag pills are: every control here is reached from the left, and this sits past
+              them. The count lists the selection, which can span projects and searches, so
+              most of it may be nowhere on screen; the cross stops picking and does nothing to
+              it. Room for two figures of one width, so from 1 to 99 it is one width and nothing
+              before it moves as the count goes up. */}
+          <span className="raised flex h-7 shrink-0 items-center rounded-full bg-bg text-xs whitespace-nowrap text-muted">
+            <button
+              type="button"
+              disabled={ids.length === 0}
+              onClick={() => setAsking("list")}
+              className="flex h-full items-center rounded-l-full pr-1 pl-2.5 hover:text-fg disabled:opacity-50 disabled:hover:text-muted"
+            >
+              <span className="inline-block min-w-[2ch] text-right tabular-nums">
+                {ids.length}
+              </span>
+              &nbsp;selected
+            </button>
+            <button
+              type="button"
+              aria-label="Stop selecting"
+              title="Stop selecting"
+              onClick={onCancel}
+              className="flex h-full items-center rounded-r-full pr-2 pl-1 hover:text-fg"
+            >
+              <CrossIcon className="size-3.5" />
+            </button>
+          </span>
         </div>
       </div>
 
@@ -361,6 +291,6 @@ export function BulkBar({
         onClose={() => setAsking(null)}
         onSaved={onDone}
       />
-    </div>
+    </>
   );
 }

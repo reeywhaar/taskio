@@ -47,7 +47,8 @@ export function App() {
   const { location, go, replace, close } = useLocation();
   useLive();
   /**
-   * The tasks picked on the list, or null when not picking. Held here rather than in the list
+   * The tasks picked on the list, or null when not picking: never empty, since unticking the last
+   * one ends it. Held here rather than in the list
    * so the phone's bar, which belongs to the rail, can let an agent in on them too.
    */
   const [selection, setSelection] = useState<string[] | null>(null);
@@ -114,6 +115,9 @@ function Shell({
   );
 }
 
+/** A selection with nothing in it is no selection: picking ends with the last one unticked. */
+const picks = (ids: string[]) => (ids.length ? ids : null);
+
 function List({
   location,
   onGo,
@@ -137,23 +141,7 @@ function List({
   // Picking ends with the list: Settings and back is a fresh list, as it was when this was the
   // list's own state.
   useEffect(() => () => setSelection(null), [setSelection]);
-  /**
-   * The bar is on its way out.
-   *
-   * It cannot delay its own unmount, so the selection is held here until the bar reports its
-   * animation over — otherwise the element is gone the frame after the press and there is
-   * nothing left to slide anywhere.
-   */
-  const [leaving, setLeaving] = useState(false);
-  /**
-   * How much room the list keeps at the end of itself for the bar standing over it.
-   *
-   * The bar floats: the list runs the full height of the window and its rows pass under it, so
-   * without this the last of them cannot be scrolled out from under it. Reported by the bar
-   * rather than written down here, because it wraps at narrow widths.
-   */
-  const [barHeight, setBarHeight] = useState(0);
-  const stopPicking = () => setLeaving(true);
+  const stopPicking = () => setSelection(null);
   /** The new-task dialog: null when shut, and otherwise the title it opens with. */
   const [writing, setWriting] = useState<string | null>(null);
 
@@ -346,13 +334,15 @@ function List({
       key={task.id}
       task={task}
       apart={apart}
-      selectable={selection !== null}
+      picking={selection !== null}
       selected={selection?.includes(task.id) ?? false}
       onSelect={(id) =>
         setSelection((current) =>
-          current?.includes(id)
-            ? current.filter((x) => x !== id)
-            : [...(current ?? []), id],
+          picks(
+            current?.includes(id)
+              ? current.filter((x) => x !== id)
+              : [...(current ?? []), id],
+          ),
         )
       }
       onOpen={(id) => onGo({ ...location, route: { name: "task", id } })}
@@ -398,6 +388,28 @@ function List({
     }
   }, [tasks]);
 
+  // Here from the breakpoint the rail shows up at; below it, in the phone's bar, where the
+  // toolbar had no room left for it. While picking, the link is for the tasks picked: "check"
+  // and their ids come with it.
+  const access = (
+    <AgentAccess
+      project={where.project}
+      group={where.group}
+      tasks={selection ?? undefined}
+      trigger={(open) => (
+        <Button
+          // The size of what stands beside it: New task's in the toolbar, the actions' while
+          // picking.
+          size={selection ? "compact" : "bar"}
+          className="max-md:hidden"
+          onClick={open}
+        >
+          Agent access
+        </Button>
+      )}
+    />
+  );
+
   return (
     <div className="relative flex flex-col md:min-h-0 md:flex-1">
       {/*
@@ -407,7 +419,7 @@ function List({
         Full width with the column inside, rather than a scrolling column, so the scrollbar is
         at the edge of the window where a scrollbar belongs.
       */}
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 py-3 md:px-6 md:py-4">
+      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-3 md:px-6 md:pt-4">
         {/* Above everything it might be wrong about: the page is older than the server, and
             what it draws may not be what the server now means. */}
         {behind ? (
@@ -419,8 +431,8 @@ function List({
             Update available. Tap to reload
           </button>
         ) : null}
-        {/* Search, status, tags, list: it narrows from the widest instrument to the narrowest,
-            so reading down the screen is reading the query that produced what is under it. */}
+        {/* Search, tags, then the row that acts: the query first, read down the screen, and
+            what to do with what it found last, next to the list it does it to. */}
         {/* The icon says what the box is for without spending the placeholder on it, and stays
           there once somebody has typed and the placeholder is gone. */}
         <span className="relative flex items-center">
@@ -457,48 +469,6 @@ function List({
           ) : null}
         </span>
 
-        {/* Apart rather than adjacent: the segments choose which list this is, and Select begins
-          doing something to it. Side by side they read as four of a kind. */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <Segmented
-              label="Which list"
-              value={filters.view}
-              options={["pinned", "todo", "done"] as const}
-              onChange={(next) =>
-                onGo({ ...location, filters: { ...filters, view: next } })
-              }
-            />
-
-            <Button
-              size="bar"
-              onClick={() => (selection ? stopPicking() : setSelection([]))}
-              aria-pressed={selection !== null}
-            >
-              {selection ? "Cancel" : "Select"}
-            </Button>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Here from the breakpoint the rail shows up at; below it, in the phone's bar,
-                where the toolbar had no room left for it. */}
-            {/* While picking, the link is for the tasks picked: "check" and their ids come with it. */}
-            <AgentAccess
-              project={where.project}
-              group={where.group}
-              tasks={selection ?? undefined}
-              trigger={(open) => (
-                <Button size="bar" className="max-md:hidden" onClick={open}>
-                  Agent access
-                </Button>
-              )}
-            />
-            <Button variant="solid" size="bar" onClick={() => setWriting("")}>
-              New task
-            </Button>
-          </div>
-        </div>
-
         <div className="mt-3">
           <TagCloud
             tags={tags.data?.tags ?? []}
@@ -509,6 +479,85 @@ function List({
             }
             onReorder={(slugs) => arrange.mutate(slugs)}
           />
+        </div>
+      </div>
+
+      {/* Which list, then Agent access and New task at the end. While picking — a row's box
+          ticked — the row is the selection's: the actions stand where the segments did. One
+          row swapped for another at the same height, rather than a bar docked over the foot of
+          the list.
+
+          Its own block rather than the head's last line, so on a phone, where the page scrolls
+          as one, it can stay at the top while picking: the actions are wanted at any point down
+          a long list. Stuck, most of the room above it scrolls away, and a little below keeps
+          the rows off its edge — taken back by as much margin, so starting to pick moves
+          nothing. */}
+      <div
+        // Further from the tags than from the tasks: it acts on the list, so it sits with it.
+        // Above the breakpoint the list scrolls under it, so it keeps a band of its own below,
+        // and the list starts that much nearer the top of its box: rows scrolled up stop 10px
+        // short of the buttons rather than 2px, and at rest the first is still 14px away.
+        className={`mx-auto w-full max-w-3xl shrink-0 px-3 pt-7 md:px-6 md:pb-2 ${
+          selection
+            ? "max-md:sticky max-md:-top-4 max-md:z-20 max-md:-mb-2 max-md:bg-page max-md:pb-2"
+            : ""
+        }`}
+      >
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+          {selection ? (
+            <BulkBar
+              ids={selection}
+              chosen={rows.filter((task) => selection.includes(task.id))}
+              tags={tags.data?.tags ?? []}
+              view={filters.view}
+              project={filters.project}
+              access={access}
+              onCancel={stopPicking}
+              everything={
+                rows.length > 0 &&
+                rows.every((task) => selection.includes(task.id))
+              }
+              onSelectAll={() =>
+                setSelection((current) =>
+                  picks(
+                    selectAll(
+                      current ?? [],
+                      rows.map((task) => task.id),
+                    ),
+                  ),
+                )
+              }
+              onDone={() => {
+                stopPicking();
+                client.invalidateQueries({ queryKey: qk.tasks });
+                client.invalidateQueries({ queryKey: qk.tags });
+              }}
+            />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <Segmented
+                  label="Which list"
+                  value={filters.view}
+                  options={["pinned", "todo", "done"] as const}
+                  onChange={(next) =>
+                    onGo({ ...location, filters: { ...filters, view: next } })
+                  }
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                {access}
+                <Button
+                  variant="solid"
+                  size="bar"
+                  onClick={() => setWriting("")}
+                >
+                  New task
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -539,7 +588,7 @@ function List({
           ) : (
             <>
               {tasks.length > 0 ? (
-                <ul className="mt-4 flex flex-col gap-2">
+                <ul className="mt-3 flex flex-col gap-2 md:mt-1">
                   {tasks.map((task, i) =>
                     rowOf(
                       task,
@@ -562,7 +611,7 @@ function List({
               {away.length > 0 ? (
                 <ul
                   aria-label="Snoozed"
-                  className={`flex flex-col gap-2 ${tasks.length > 0 ? "mt-10" : "mt-4"}`}
+                  className={`flex flex-col gap-2 ${tasks.length > 0 ? "mt-10" : "mt-3 md:mt-1"}`}
                 >
                   {away.map((task) => rowOf(task, false))}
                 </ul>
@@ -601,50 +650,8 @@ function List({
               </Button>
             </div>
           ) : null}
-
-          {/* Room for the bar, at the very end of what scrolls and nowhere else.
-
-              It sat above the results from elsewhere and the Load more button, which are content
-              like any other: a search made with the bar up put rows below it that no amount of
-              scrolling could reach. */}
-          <div
-            aria-hidden="true"
-            // Closing over the same 180ms the bar takes to go, so the list comes up to meet it
-            // rather than finding the room gone once it has left.
-            className="transition-[height] duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
-            style={{ height: barHeight }}
-          />
         </div>
       </div>
-
-      {selection ? (
-        <BulkBar
-          ids={selection}
-          chosen={rows.filter((task) => selection.includes(task.id))}
-          tags={tags.data?.tags ?? []}
-          view={filters.view}
-          project={filters.project}
-          leaving={leaving}
-          onLeft={() => {
-            setLeaving(false);
-            setSelection(null);
-          }}
-          onHeight={setBarHeight}
-          onCancel={stopPicking}
-          everything={
-            rows.length > 0 && rows.every((task) => selection.includes(task.id))
-          }
-          onSelectAll={() => {
-            const here = rows.map((task) => task.id);
-            setSelection((current) => selectAll(current ?? [], here));
-          }}
-          onDone={() => {
-            stopPicking();
-            client.invalidateQueries({ queryKey: qk.tasks });
-            client.invalidateQueries({ queryKey: qk.tags });
-          }}
-        />
-      ) : null}
 
       {/* Opened with whatever pills are lit: filtering to home and pressing new task means a
           home task, and typing the word again is work the screen knows the answer to. The

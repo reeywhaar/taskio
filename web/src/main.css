@@ -131,20 +131,20 @@
 }
 
 /*
- * Fog rather than a cast, for the one thing that floats over the list rather than sitting in it.
+ * Fog rather than a cast, for what floats over the page rather than sitting in it: a menu, a
+ * picker that opens over whatever is under it.
  *
- * A directional shadow was the obvious thing and it was the wrong thing: the bar is stuck to the
- * foot of the screen and rows slide underneath its top edge, which is exactly the edge a shadow
- * thrown down and to the right leaves bare. So this one has no offset — it darkens the ground
- * evenly all round, and what passes under the bar goes under something rather than behind it.
+ * A directional shadow leaves bare the edges the light comes from, and a thing opened over a list
+ * has rows on every side of it. So this one has no offset — it darkens the ground evenly all
+ * round, and what is under it is under something rather than behind it.
  *
  * Its own color at its own strength, not a fraction of --cast. Measured through a screenshot,
  * cast at this radius moved the ground by three levels out of 255, which is a shadow nobody can
  * see; this moves it by ten in light and eight in dark.
  *
  * And no highlight, unlike raised. A highlight says where the light is coming from, and fog has
- * no direction to contradict — a white line along the top-left edge of a docked bar is a lit
- * edge on the one side rows slide under, drawn across the fog that is there to separate them.
+ * no direction to contradict — a white line along its top-left edge would be drawn across the fog
+ * that is there to separate it from what is under it.
  */
 .aloft {
   background-image: var(--sheen);
@@ -568,59 +568,6 @@ input[type="checkbox"]:checked::before {
 input[type="checkbox"]:focus-visible {
   border-color: var(--color-brand);
   outline: none;
-}
-
-/*
- * The bulk bar arriving.
- *
- * It docks at the foot of the screen, so it comes from below: a bar that is simply there the
- * frame after a tap reads as the screen having changed rather than as something having been
- * brought in. Short, because it is in the way of the list until it lands.
- *
- * And on the way out, which costs the list a little bookkeeping: a component cannot delay its
- * own unmount, so the list holds the selection until the bar says the animation has finished.
- */
-@keyframes dock {
-  from {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-.dock {
-  animation: dock 180ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dock {
-    animation: none;
-  }
-}
-
-/* Leaving, the same way and the same length. `forwards`, or it would flick back into view for
-   the frame between the last keyframe and the unmount. */
-@keyframes undock {
-  to {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-}
-
-.undock {
-  animation: undock 180ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  /* On its way out and no longer a thing to press. */
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .undock {
-    /* Not `none`: something has to reach animationend, or the list never lets go of the bar. */
-    animation-duration: 1ms;
-  }
 }
 
 /*

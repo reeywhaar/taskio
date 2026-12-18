@@ -207,7 +207,7 @@ export function ColorSelect({
           aria-haspopup="true"
           aria-expanded={open}
           onClick={() => setOpen((was) => !was)}
-          className="-ml-1.5 flex h-7 items-center gap-1 rounded-md px-1.5 text-muted hover:bg-fill hover:text-fg pointer-coarse:h-9"
+          className="-ml-1.5 flex h-7 items-center gap-1 rounded-md px-1.5 text-muted hover:bg-fill hover:text-fg"
         >
           <Swatch color={value} />
           <ChevronDownIcon className={open ? "rotate-180" : ""} />

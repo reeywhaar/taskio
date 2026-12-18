@@ -53,7 +53,6 @@ describe("a description that cannot be rendered", () => {
             snoozed_until: null,
           } satisfies Task
         }
-        selectable={false}
         selected={false}
         onSelect={vi.fn()}
         onOpen={vi.fn()}

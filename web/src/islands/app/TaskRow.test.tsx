@@ -27,7 +27,6 @@ const row = (over: Partial<Task> = {}, props = {}) =>
   render(
     <TaskRow
       task={task(over)}
-      selectable={false}
       selected={false}
       onSelect={vi.fn()}
       onOpen={vi.fn()}
@@ -173,7 +172,7 @@ describe("TaskRow", () => {
   it("picks rather than opens while a selection is being made", () => {
     const onOpen = vi.fn();
     const onSelect = vi.fn();
-    row({}, { selectable: true, onOpen, onSelect });
+    row({}, { picking: true, onOpen, onSelect });
 
     fireEvent.click(screen.getByText("Fix the tap"));
     expect(onSelect).toHaveBeenCalledWith("8qw4tz9k");
@@ -190,29 +189,63 @@ describe("TaskRow", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  /**
-   * The bug: the box was a column added on the left, so every row's contents jumped sideways
-   * the moment somebody pressed Select.
-   */
-  it("puts the box where the mark stands, so picking moves nothing", () => {
-    const { container } = row({}, { selectable: true });
-    const card = container.querySelector("li")!;
+  /** The box is first in the row and always there, so ticking one is how picking starts. */
+  it("starts picking from its box, without opening", () => {
+    const onOpen = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = row({}, { onOpen, onSelect });
+    const first = container.querySelector("li > span")!;
+    fireEvent.click(first.querySelector('input[type="checkbox"]')!);
+    expect(onSelect).toHaveBeenCalledWith("8qw4tz9k");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  /** While picking the mark keeps its place, so the title keeps its width, and is not drawn. */
+  it("keeps the mark's place but hides it while picking", () => {
+    row({}, { picking: true });
     expect(
-      card.lastElementChild!.querySelector('input[type="checkbox"]'),
-    ).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
+      screen.getByRole("button", { name: "Mark done" }).className,
+    ).toContain("invisible");
+  });
+
+  /** A row that cannot be picked keeps the box's room, so the rows line up. */
+  it("keeps the box's room on a row that cannot be picked", () => {
+    const { container } = render(<TaskRow task={task()} onOpen={vi.fn()} />);
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(container.querySelector("li > span > span.w-4")).not.toBeNull();
   });
 
   // The box itself must not count twice: once from the input, once from the card behind it.
   it("counts a click on the box once", () => {
     const onSelect = vi.fn();
-    row({}, { selectable: true, onSelect });
+    row({}, { onSelect });
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select" }));
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
   // Every control in the card stops the click from reaching the card behind it.
+  /** The bug: the first column swallowed every press, so its empty part did nothing at all. */
+  it("opens, or picks, from the first column's empty part", () => {
+    const onOpen = vi.fn();
+    const onSelect = vi.fn();
+    const { container, unmount } = row({}, { onOpen, onSelect });
+    fireEvent.click(container.querySelector("time")!);
+    expect(onOpen).toHaveBeenCalledWith("8qw4tz9k");
+    unmount();
+
+    const again = row({}, { picking: true, onOpen, onSelect });
+    fireEvent.click(again.container.querySelector("time")!);
+    expect(onSelect).toHaveBeenCalledWith("8qw4tz9k");
+  });
+
+  it("does not open the task when the id is copied", () => {
+    const onOpen = vi.fn();
+    row({}, { onOpen });
+    fireEvent.click(screen.getByRole("button", { name: "8qw4tz9k" }));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("does not open the task when the pin is pressed", () => {
     const onOpen = vi.fn();
     row({}, { onOpen });

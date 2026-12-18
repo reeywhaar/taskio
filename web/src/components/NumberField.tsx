@@ -101,9 +101,7 @@ function Step({
       onClick={onClick}
       // Compact is flat: in a row of small settings a raised button is more button than setting.
       className={`flex shrink-0 items-center justify-center rounded-md text-muted hover:text-fg ${
-        compact
-          ? "size-7 hover:bg-fill pointer-coarse:size-9"
-          : "raised size-9 bg-bg"
+        compact ? "size-7 hover:bg-fill" : "raised size-9 bg-bg"
       }`}
     >
       {children}

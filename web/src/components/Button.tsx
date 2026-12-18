@@ -28,11 +28,12 @@ type Variant = "solid" | "quiet" | "link" | "danger";
  */
 type Size = "field" | "bar" | "compact";
 
-// compact is the bulk bar's: eight controls, and at bar size they wrapped to a second line.
+// compact is the selection row's, and a dialog's own small controls: eight controls in a row at
+// bar size wrapped to a second line.
 const shapes: Record<Size, string> = {
   field: "min-h-9 min-w-16 px-3 py-1.5 text-sm sm:min-w-20",
   bar: "min-h-9 px-3 py-1.5 text-sm",
-  compact: "min-h-7 px-2 py-1 text-xs pointer-coarse:min-h-9",
+  compact: "min-h-7 px-2 py-1 text-xs",
 };
 
 const styles: Record<Variant, string> = {

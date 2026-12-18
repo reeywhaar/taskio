@@ -160,34 +160,6 @@ describe("BulkBar", () => {
   });
 
   /**
-   * The list runs the full height of the window and its rows pass under the bar, so the room it
-   * asks for at the end is what lets the last of them be scrolled out from under it.
-   *
-   * None, once it is leaving: it slides rather than shrinks, so it measures its full height all
-   * the way out, and the room stayed behind as a band of empty ground under the last row until
-   * the unmount took it in one step.
-   */
-  it("asks for room at the end of the list, and for none once it is leaving", () => {
-    const onHeight = vi.fn();
-    const props = {
-      ids,
-      chosen: chosen([], []),
-      tags,
-      view: "todo" as const,
-      project: "",
-      onDone: vi.fn(),
-      onCancel: vi.fn(),
-      onHeight,
-    };
-    const { rerender } = mount(<BulkBar {...props} />);
-    expect(onHeight).toHaveBeenCalled();
-    onHeight.mockClear();
-
-    rerender(<BulkBar {...props} leaving />);
-    expect(onHeight).toHaveBeenLastCalledWith(0);
-  });
-
-  /**
    * Eleven ids picked out of ninety rows is a filter nothing can express, and reading them off
    * the screen one at a time is how that gets done otherwise.
    */
@@ -368,35 +340,22 @@ describe("deleting a selection", () => {
 describe("selecting everything", () => {
   it("offers all, and none once all is what is selected", () => {
     const onSelectAll = vi.fn();
-    const { rerender } = mount(
-      <BulkBar
-        ids={ids}
-        chosen={chosen([], [])}
-        tags={tags}
-        view="todo"
-        project=""
-        onDone={vi.fn()}
-        onCancel={vi.fn()}
-        onSelectAll={onSelectAll}
-      />,
-    );
+    const props = {
+      ids,
+      chosen: chosen([], []),
+      tags,
+      view: "todo" as const,
+      project: "",
+      onDone: vi.fn(),
+      onCancel: vi.fn(),
+      onSelectAll,
+    };
+    const { rerender } = mount(<BulkBar {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Select all" }));
     expect(onSelectAll).toHaveBeenCalled();
 
-    rerender(
-      <BulkBar
-        ids={ids}
-        chosen={chosen([], [])}
-        tags={tags}
-        view="todo"
-        project=""
-        onDone={vi.fn()}
-        onCancel={vi.fn()}
-        onSelectAll={onSelectAll}
-        everything
-      />,
-    );
+    rerender(<BulkBar {...props} everything />);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("menuitem", { name: "Select none" })).toBeDefined();
   });
@@ -428,9 +387,8 @@ describe("poking a selection", () => {
   });
 });
 
-/** Select all is how a selection often starts, so More opens with nothing selected yet. */
-it("reaches Select all with nothing selected", () => {
-  const onSelectAll = vi.fn();
+/** Everything in More acts on a selection, so it waits for one. */
+it("keeps More shut with nothing selected", () => {
   mount(
     <BulkBar
       ids={[]}
@@ -440,10 +398,10 @@ it("reaches Select all with nothing selected", () => {
       project=""
       onDone={vi.fn()}
       onCancel={vi.fn()}
-      onSelectAll={onSelectAll}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Select all" }));
-  expect(onSelectAll).toHaveBeenCalled();
+  expect(
+    (screen.getByRole("button", { name: "More" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
 });

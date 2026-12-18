@@ -122,7 +122,10 @@ editor is a paragraph of text where it costs a size.
 ## One control height
 
 A button, a field and a select are 36px, the height of the bar over the list, on a phone as
-well: 40 there was the same slab a little shorter, and 36 is still a finger's width. A field
+well: 40 there was the same slab a little shorter, and 36 is still a finger's width. The
+selection's actions are compact, 28px at either width: at 36 they did not fit on one line. New
+task and Agent access keep the toolbar's 36, and Agent access is compact beside the actions while
+picking. A field
 and the buttons beside it were 44px, and the bar 36, because three 44px controls under a 44px
 search field were four bars of the same weight stacked down the screen. But the fields' height
 carried everywhere a button went, and a settings page of single buttons — Sign out, Change
@@ -130,7 +133,7 @@ password… — read as a column of slabs for the lightest things on it.
 
 What still differs is the width. A button beside a field keeps a floor, 64px on a phone and 80
 above, so "Add" is not a square; the bar's controls have none, because four controls on one line
-is worth more on a phone than a square Select: the row wrapped onto two at every width below
+is worth more on a phone than a square button: the row wrapped onto two at every width below
 390px. The type size does not shrink with the height, because that is what makes iOS zoom: a
 field is 16px text in a 36px box.
 
@@ -411,7 +414,7 @@ is picked everywhere else. A press is the choice; one pill needs no Save after i
 
 A move is saved with the rest of the task and sent only when it changed, so a task saved where it
 is never so much as asks to move. It takes its tags along: they are the new project's from then
-on. The bulk bar moves a selection the same way, and choosing the project it is already in does
+on. Picking moves a selection the same way, from More, and choosing the project it is already in does
 nothing.
 
 **Copy** in the footer opens the new-task dialog filled with this one: title, words, tags,
@@ -556,7 +559,7 @@ poke moves `poked_at`. A task nobody has poked counts from when it was written.
 The task dialog's title bar says the same age as the row, colored the same way — "3 days ago";
 "finished 2 days ago"; "deleted …". From a week a todo reads "Stale for 2 weeks · poke?", and
 that is where the poke is: a Poke button on its own did not say what it did, and the age it
-resets is what tells somebody whether to press it. The bulk bar pokes a selection. Neither is
+resets is what tells somebody whether to press it. Picking pokes a selection. Neither is
 offered on finished tasks, whose age is when they were finished.
 
 Two marks on the scale, and they are the whole feature. Under a week it is `faint`, which is the
@@ -625,10 +628,30 @@ did exactly that, which threw away the part of the filter somebody had set delib
 with the part they had mistyped. It clears the search where there is one, and the tags only when
 there is nothing else to clear.
 
-## The bulk bar offers one status action and both pin actions
+## Picking turns the toolbar into the selection's row
+
+**Picking starts from a row's box.** Every card has one, first, before the id, always drawn:
+a box that comes up on hover was a box nobody knew was there. Always there, so ticking one moves
+nothing, and there is no Select to press first. Unticking the last one ends it, as does the
+cross. While picking, a press anywhere on a card picks it rather than opening it, and the mark on
+the right keeps its place but is not drawn.
+
+A ticked box turns the toolbar under the tags into the selection's row: the actions stand where
+the segments did, and Agent access, the count and a cross to stop stand at the end where New
+task was. One row swapped for another at the same height, so nothing under it moves. It used to
+be a bar docked over the foot of the list, which slid in and out, needed room kept for it at the
+end of the list, and was a second place to look.
+
+Select all is in More, and reads Select none once every row on screen is in, which takes only
+those rows out: a selection can span projects and searches, and neither press loses what was
+picked elsewhere. The view cannot change while picking — the segments are where the actions are
+— so a selection is all todos or all finished.
+
+On a phone the page scrolls as one, so the row stays at the top while picking: the actions are
+wanted at any point down a long list. Above the breakpoint the head stays put anyway.
 
 The list is filtered to one status, so every task in a selection has it, and a button for the
-status they already have does nothing to any of them. The bar takes the filter and shows the
+status they already have does nothing to any of them. The row takes the filter and shows the
 one that moves them.
 
 **Pinning gets both buttons**, because no view fixes it the way a view fixes status. A todo
@@ -641,14 +664,13 @@ selection somebody made by eye: eleven ids picked out of ninety rows is a filter
 express, and reading them off the screen one at a time is how it gets done otherwise. It says
 so for a moment afterwards, because a copy that reports nothing is a copy nobody trusts.
 
-**Nothing is asked for in the bar itself.** Tags and priority both open a dialog. A prompt that
-stood in the bar's own row was a field and two buttons at the field height, which is taller than
-the bar-sized buttons it replaced — so opening one grew the bar and shuffled the list underneath
-it. The bar is one height for as long as it is on screen.
+**Nothing is asked for in the row itself.** Tags and priority both open a dialog. A prompt that
+stood in the row was a field and two buttons at the field height, which is taller than the
+compact buttons it replaced — so opening one grew the row and shuffled the list underneath it.
+The row is one height for as long as it is on screen.
 
 Tagging needs the room for its own reasons: a cloud has no width it can be relied on to fit, and
-an account with a dozen tags wrapped the bar to three rows that the list then had to reserve. It
-is also the only thing here that composes a change rather than firing one, so it wants a Save, an
+an account with a dozen tags wrapped the row to three lines. It is also the only thing here that composes a change rather than firing one, so it wants a Save, an
 Escape, and the whole screen on a phone.
 
 **A tag is saved, not applied as it is pressed.** A press is a note about what to do: pressed by
@@ -658,31 +680,17 @@ A tag that starts half-lit has three stops for that reason, all → none → hal
 everybody or nobody carries has the two it always had, since there is no arrangement to return
 to.
 
-**The row reads the other way round**: the actions, then the gap, then what the row is about —
-the count and a cross to close it. Every control here is reached from the left, and the two
-things that are not controls at all sit past them. The actions wrap among themselves and the rest
-stays on the first line; on a phone it is a line of its own above them, the count at its start.
+**The row reads from the left**: the actions, then the gap, then Agent access and what
+the row is about — the count and a cross to stop. The actions wrap among themselves, and the end
+keeps together on the first line with room for it.
 
-**The ones used least are behind More**: Select all, Priority, Move… and Delete…. Ten across, at
-the smallest size the buttons come in, still wrapped to a second line on a window between a
-tablet's and a laptop's with the rail open. Delete is among them because it asks first anyway, so
-a menu in front of it costs one press, not a mistake.
+**The ones used least are behind More**: Select all, Priority, Move… and Delete…. It opens below
+the row. Ten across, at the smallest size the buttons come in, still wrapped to a second line on
+a window between a tablet's and a laptop's with the rail open. Delete is among them because it
+asks first anyway, so a menu in front of it costs one press, not a mistake.
 
-A selection can span the todo and done views and a search into another project, so neither of
-these loses what was picked elsewhere. Select all adds every row on screen, and reads Select none
-once they are all in, which takes only those rows out. The count opens the selection as a list of
-rows with nothing to press in them, each asked for by id, since most of it may not be on screen.
-
-**It slides out the way it came in.** A bar that vanishes the frame after a press reads as the
-screen having changed rather than as something having been put away — so the list holds the
-selection until the bar reports its animation over, because a component cannot delay its own
-unmount. The room kept for it closes over those same 180ms: the bar measures its full height all
-the way out, since it is sliding rather than shrinking, so it reports nothing while leaving and
-the list comes up to meet it.
-
-**The room goes at the very end of what scrolls, and nowhere else.** It sat above the results
-from elsewhere and the Load more button, which are content like any other — so a search made
-with the bar up put rows below it that no amount of scrolling could reach.
+The count opens the selection as a list of rows with nothing to press in them, each asked for by
+id, since most of it may not be on screen.
 
 ## Light says what a thing is, not a border
 
@@ -691,11 +699,10 @@ one side and casts on the other, and it is behind because the same light falls o
 it. `raised` is a card, a button, a pill; `sunken` is a field, a trough, anything meant to be
 filled; pressed is raised turned inside out, which is what a finger on a real button does.
 
-`aloft` is the one thing that floats over the list rather than sitting in it, and what it casts
-is fog rather than a shadow: no offset at all, an even darkening all the way round. A directional
-cast was the obvious answer and the wrong one — the bar is stuck to the foot of the screen and
-rows slide under its *top* edge, which is exactly the edge a shadow thrown down and to the right
-leaves bare.
+`aloft` is what floats over the page rather than sitting in it — a menu, a picker — and what it
+casts is fog rather than a shadow: no offset at all, an even darkening all the way round. A
+directional cast leaves bare the edges the light comes from, and a thing opened over a list has
+rows on every side of it.
 
 It has its own color at its own strength rather than a fraction of `cast`, and the color is warm
 — black fog on a beige rail greys it, and taking the color out of a ground is the one thing
@@ -704,33 +711,7 @@ ground by three levels out of 255, which is a shadow nobody can see; the fog mov
 light and eight in dark, on grounds of 229 and 38.
 
 And no highlight at all, unlike raised. A highlight says where the light is coming from, and fog
-has no direction to contradict — a white line along the top-left edge of a docked bar is a lit
-edge on the one side rows slide under, drawn straight across the fog that is there to separate
-them.
-
-**The bar stands over the list, and the list leaves room for it.** The rows run to the foot of
-the page and pass under the bar; the room is a spacer as tall as the bar at the end of what
-scrolls, so the last of them can still be scrolled out from under it.
-
-It was the other way round above the breakpoint: the bar sat in the flow below the scrolling
-box, which took its height off the list. The rows then ended where the bar began — the list cut
-short by it, with the bottom of the screen given to a bar rather than to the thing being read.
-Over it at either width now, sticky below the breakpoint where the window is what scrolls and
-absolute above it where the list has a box of its own.
-
-The bar measures itself and says how tall it is, because it wraps to two rows on a phone and
-back again on a turn; a number written down here would be the height it had the day somebody
-looked. It asks for nothing while it is leaving, or the room would sit there as a band of empty
-ground under the last row for as long as the animation lasted.
-
-**It arrives from below**, in 180ms. A bar that is simply there the frame after a tap reads as
-the screen having changed rather than as something having been brought in. On the way in only: a
-transition cannot run on an element React has already unmounted, and keeping it mounted to slide
-out means holding its space on the layout where it takes any.
-
-**It docks rather than floats.** Flush with the bottom edge at either width, and square where it
-meets it: a rounded corner sitting twelve pixels above the foot of the screen is a card somebody
-left there, and a bar that runs into the edge is a thing attached to it.
+has no direction to contradict.
 
 The shadow is three layers a side rather than one. A single `box-shadow` is one blur with an even
 falloff, and an even falloff is what makes a thing look like a sticker with a grey smudge behind
