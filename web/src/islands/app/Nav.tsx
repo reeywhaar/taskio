@@ -7,6 +7,7 @@ import {
   putGroupsOrder,
 } from "@app/api/actions/groups";
 import { getProjects, putProjectsOrder } from "@app/api/actions/projects";
+import { getTokens } from "@app/api/actions/tokens";
 import type { Group, GroupTodo, Project } from "@app/api/types";
 import { qk } from "@app/api/keys";
 import {
@@ -50,6 +51,7 @@ export function Nav({
   picked?: string[] | null;
 }) {
   const [open, setOpen] = useState(false);
+  const agents = useAgents();
   /**
    * On a touch screen, a press on a project or a group opens its editor rather than its list.
    *
@@ -268,6 +270,8 @@ export function Nav({
       <li className="mt-auto pt-12">
         <Item
           label="Access"
+          count={agents}
+          countSays={`${agents} active agent access${agents === 1 ? "" : "es"}`}
           lit={location.route.name === "access"}
           to={{ ...location, route: { name: "access" } }}
           onClick={() => go({ ...location, route: { name: "access" } })}
@@ -641,6 +645,8 @@ function Item({
   folded,
   onFold,
   bare = false,
+  count = 0,
+  countSays,
 }: {
   /** The group or project this row is, where it is one. */
   id?: string;
@@ -667,6 +673,10 @@ function Item({
   onFold?: () => void;
   /** Already inside an <li>, because the caller needed to space it. */
   bare?: boolean;
+  /** A plain number at the row's end, where a group's counts go: Access's agents let in. */
+  count?: number;
+  /** What the number is, for its tooltip. */
+  countSays?: string;
 }) {
   const carry = useCarry({
     find: `[data-${kind}]`,
@@ -742,6 +752,15 @@ function Item({
             className="pointer-fine:group-hover/row:invisible pointer-fine:group-has-[button:focus-visible]/row:invisible"
           />
         ) : null}
+        {count > 0 ? (
+          <span
+            aria-hidden="true"
+            title={countSays}
+            className="shrink-0 text-[0.6875rem] font-medium text-muted tabular-nums"
+          >
+            {capped(count)}
+          </span>
+        ) : null}
       </a>
       {onEdit ? (
         <button
@@ -798,6 +817,30 @@ const HOLD = 400;
 
 /** Past nine it says "a lot", which is all a rail has room to say. */
 const capped = (n: number) => (n > 9 ? "9+" : String(n));
+
+/**
+ * How many agents are let in right now: access tokens neither stopped nor revoked. Counted again
+ * the moment the soonest of them stops, so the number goes down on time without asking the
+ * server; a stopped one stays listed an hour, for Extend.
+ */
+function useAgents(): number {
+  const tokens = useQuery({ queryKey: qk.tokens, queryFn: getTokens });
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const live = (tokens.data?.tokens ?? []).filter(
+    (token) =>
+      token.temporary && !token.revoked_at && (token.expires_at ?? 0) > now,
+  );
+  const next = Math.min(...live.map((token) => token.expires_at ?? 0));
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const wait = window.setTimeout(
+      () => setNow(Date.now() / 1000),
+      Math.max(0, next * 1000 - Date.now()) + 500,
+    );
+    return () => window.clearTimeout(wait);
+  }, [next]);
+  return live.length;
+}
 
 /**
  * A group's tasks still to do. The live ones in the rail's text color, whatever the name wears;

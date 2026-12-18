@@ -392,8 +392,9 @@ one after the other every time a task was handed over. **+30 minutes** sits besi
 stops, and the dialog's foot has **Revoke** and **Copy & close**, so more time or none is a press
 away while it is still open.
 
-The token is listed under Access while it works, to revoke, and for an hour after it
-stops, with **Extend**: another thirty minutes, from when it would have stopped or from now if it
+Access in the rail counts the agents let in right now, the tokens neither stopped nor revoked,
+and the number drops the moment one stops. The token is listed under Access while it works, to
+revoke, and for an hour after it stops, with **Extend**: another thirty minutes, from when it would have stopped or from now if it
 already has, so an agent that ran out mid-task goes on with the token it has rather than a new
 link. An hour past, or once revoked, it leaves the list, and the sweep deletes it: kept longer,
 it would be one more row for every time somebody let an agent in. It has no Rotate, and its

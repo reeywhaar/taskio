@@ -32,6 +32,35 @@ vi.mock("@app/api/actions/groups", () => ({
   getGroupsTodo: () =>
     Promise.resolve({ todo: { gr_2: { fresh: 2, week: 0, month: 12 } } }),
 }));
+/** One agent let in; one whose half hour is up, one revoked, and a token of one's own. */
+vi.mock("@app/api/actions/tokens", () => {
+  const now = Date.now() / 1000;
+  const token = (id: string, more: object) => ({
+    id,
+    label: id,
+    hint: "",
+    created_at: now - 600,
+    expires_at: null,
+    last_used_at: null,
+    revoked_at: null,
+    ...more,
+  });
+  return {
+    getTokens: () =>
+      Promise.resolve({
+        tokens: [
+          token("tk_live", { temporary: true, expires_at: now + 1200 }),
+          token("tk_up", { temporary: true, expires_at: now - 60 }),
+          token("tk_gone", {
+            temporary: true,
+            expires_at: now + 1200,
+            revoked_at: now - 30,
+          }),
+          token("tk_mine", {}),
+        ],
+      }),
+  };
+});
 vi.mock("@app/api/actions/tags", () => ({
   getTags: () => Promise.resolve({ tags: [] }),
 }));
@@ -83,6 +112,19 @@ const lit = () =>
 
 describe("Nav", () => {
   /** The project row is the whole project, which is what All used to be. */
+  /** Only the agents let in right now: not a token of one's own, a stopped one or a revoked one. */
+  it("counts the agents let in beside Access", async () => {
+    mount(<Nav location={at([])} onGo={vi.fn()} />);
+    // The rail and the phone's sheet both have it.
+    const counts = await screen.findAllByTitle("1 active agent access");
+    const links = screen.getAllByRole("link", { name: "Access" });
+    expect(counts.length).toBe(links.length);
+    counts.forEach((count, i) => {
+      expect(count.textContent).toBe("1");
+      expect(links[i]!.contains(count)).toBe(true);
+    });
+  });
+
   it("lights the open project when nothing is filtered", async () => {
     mount(<Nav location={at([])} onGo={vi.fn()} />);
     await waitFor(() => screen.getAllByRole("link", { name: "Errands" }));

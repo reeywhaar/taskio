@@ -131,7 +131,10 @@ export function AgentAccessDialog({
         project?.default ? "" : (project?.slug ?? ""),
         group?.id ?? "",
       ),
-    onSuccess: (made) => setStops(made.token_expires_at),
+    onSuccess: (made) => {
+      setStops(made.token_expires_at);
+      void client.invalidateQueries({ queryKey: qk.tokens });
+    },
   });
   const link = make.data;
   /** All of what is pasted: the link, and the tasks to check when there are some. */
