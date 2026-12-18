@@ -224,7 +224,7 @@ describe("Nav", () => {
       fireEvent.click(
         (await screen.findAllByRole("button", { name: "Edit Errands" }))[0]!,
       );
-      fireEvent.click(await screen.findByRole("button", { name: "Move…" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Move" }));
       // The picker's pill, not the rail's row of the same name.
       const pill = screen
         .getAllByRole("button", { name: "Garden" })
@@ -232,7 +232,7 @@ describe("Nav", () => {
       fireEvent.click(pill);
       // Moved, and the dialog shut behind it.
       await waitFor(() =>
-        expect(screen.queryByRole("button", { name: "Move…" })).toBeNull(),
+        expect(screen.queryByRole("button", { name: "Move" })).toBeNull(),
       );
       view.unmount();
       return onGo;

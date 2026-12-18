@@ -67,7 +67,7 @@ describe("moving a group", () => {
     fireEvent.change(screen.getByPlaceholderText("What is this set called?"), {
       target: { value: "Pipes" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move" }));
     fireEvent.click(await screen.findByRole("button", { name: "Garden" }));
 
     await waitFor(() =>
@@ -87,7 +87,7 @@ describe("moving a group", () => {
 
   it("does nothing for the project it is in", async () => {
     mount(<GroupDialog editing={group} project="" onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Move…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move" }));
     fireEvent.click(await screen.findByRole("button", { name: "Main" }));
     expect(patch).not.toHaveBeenCalled();
   });
@@ -97,12 +97,12 @@ describe("moving a group", () => {
     mount(<GroupDialog editing={group} project="" onClose={vi.fn()} />);
     // The projects answer on a timer, not at once.
     await act(() => new Promise((r) => setTimeout(r, 10)));
-    expect(screen.queryByRole("button", { name: "Move…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
   });
 
   it("is not offered for a group not yet written", async () => {
     mount(<GroupDialog editing="new" project="" onClose={vi.fn()} />);
     await act(() => new Promise((r) => setTimeout(r, 10)));
-    expect(screen.queryByRole("button", { name: "Move…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
   });
 });

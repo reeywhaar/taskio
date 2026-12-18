@@ -15,7 +15,7 @@ const menu = (onMove = vi.fn()) =>
               onMove();
             }}
           >
-            Move…
+            Move
           </MenuItem>
         )}
       </Menu>
@@ -28,7 +28,7 @@ describe("Menu", () => {
     menu(onMove);
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
     expect(onMove).toHaveBeenCalled();
     expect(screen.queryByRole("menu")).toBeNull();
   });

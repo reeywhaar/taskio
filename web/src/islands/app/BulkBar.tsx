@@ -113,9 +113,37 @@ export function BulkBar({
     // Nothing is asked for in here: every prompt is a dialog, so the row is one height for as
     // long as it is on screen.
     <>
-      {/* The actions wrap among themselves; the count, Agent access and the close keep together
-          at the end, on the first line that has room for them. */}
+      {/* The count first, then the actions, which wrap among themselves; Agent access at the
+          end, on the first line that has room for it. */}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-2">
+        {/* The way out and what the row is about, as one pill first in the row, where a
+            selection starts reading: the cross, then the count. Raised as the buttons beside it
+            and the tag pills are. The cross stops picking and does nothing to the selection;
+            the count lists it, since it can span projects and searches and most of it may be
+            nowhere on screen. Room for two figures of one width, so from 1 to 99 it is one
+            width and nothing after it moves as the count goes up. */}
+        <span className="raised flex h-7 shrink-0 items-center rounded-full bg-bg text-xs whitespace-nowrap text-muted">
+          <button
+            type="button"
+            aria-label="Stop selecting"
+            title="Stop selecting"
+            onClick={onCancel}
+            className="flex h-full items-center rounded-l-full pr-1 pl-2 hover:text-fg"
+          >
+            <CrossIcon className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={ids.length === 0}
+            onClick={() => setAsking("list")}
+            className="flex h-full items-center rounded-r-full pr-2.5 pl-1 hover:text-fg disabled:opacity-50 disabled:hover:text-muted"
+          >
+            <span className="inline-block min-w-[2ch] text-right tabular-nums">
+              {ids.length}
+            </span>
+            &nbsp;selected
+          </button>
+        </span>
         <Button
           size="compact"
           disabled={busy || ids.length === 0}
@@ -125,7 +153,7 @@ export function BulkBar({
             )
           }
         >
-          {view === "done" ? "Mark as todo" : "Mark done"}
+          {view === "done" ? "Todo" : "Done"}
         </Button>
         {/* Both, always. The view fixes the status every selected task has — a todo list is
               all todos — but it fixes nothing about pinning: a todo list holds pinned and
@@ -159,7 +187,7 @@ export function BulkBar({
           disabled={busy || ids.length === 0}
           onClick={() => setAsking("tag")}
         >
-          Tag…
+          Tag
         </Button>
         <Button
           size="compact"
@@ -200,7 +228,7 @@ export function BulkBar({
                   setAsking("project");
                 }}
               >
-                Move…
+                Move
               </MenuItem>
               <MenuItem
                 danger
@@ -223,37 +251,7 @@ export function BulkBar({
           )}
         </Menu>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {access}
-          {/* What the row is about, and the way out of it, as one pill at the end, raised as
-              the buttons beside it and the tag pills are: every control here is reached from the left, and this sits past
-              them. The count lists the selection, which can span projects and searches, so
-              most of it may be nowhere on screen; the cross stops picking and does nothing to
-              it. Room for two figures of one width, so from 1 to 99 it is one width and nothing
-              before it moves as the count goes up. */}
-          <span className="raised flex h-7 shrink-0 items-center rounded-full bg-bg text-xs whitespace-nowrap text-muted">
-            <button
-              type="button"
-              disabled={ids.length === 0}
-              onClick={() => setAsking("list")}
-              className="flex h-full items-center rounded-l-full pr-1 pl-2.5 hover:text-fg disabled:opacity-50 disabled:hover:text-muted"
-            >
-              <span className="inline-block min-w-[2ch] text-right tabular-nums">
-                {ids.length}
-              </span>
-              &nbsp;selected
-            </button>
-            <button
-              type="button"
-              aria-label="Stop selecting"
-              title="Stop selecting"
-              onClick={onCancel}
-              className="flex h-full items-center rounded-r-full pr-2 pl-1 hover:text-fg"
-            >
-              <CrossIcon className="size-3.5" />
-            </button>
-          </span>
-        </div>
+        <div className="ml-auto flex shrink-0 items-center">{access}</div>
       </div>
 
       <SelectionDialog

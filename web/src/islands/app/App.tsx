@@ -495,9 +495,9 @@ function List({
       <div
         // Further from the tags than from the tasks: it acts on the list, so it sits with it.
         // Above the breakpoint the list scrolls under it, so it keeps a band of its own below,
-        // and the list starts that much nearer the top of its box: rows scrolled up stop 10px
-        // short of the buttons rather than 2px, and at rest the first is still 14px away.
-        className={`mx-auto w-full max-w-3xl shrink-0 px-3 pt-7 md:px-6 md:pb-2 ${
+        // and the list starts that much nearer the top of its box: rows scrolled up stop 6px
+        // short of the buttons rather than 2px, and at rest the first is 8px away.
+        className={`mx-auto w-full max-w-3xl shrink-0 px-3 pt-7 md:px-6 md:pb-1 ${
           selection
             ? "max-md:sticky max-md:-top-4 max-md:z-20 max-md:-mb-2 max-md:bg-page max-md:pb-2"
             : ""
@@ -588,7 +588,7 @@ function List({
           ) : (
             <>
               {tasks.length > 0 ? (
-                <ul className="mt-3 flex flex-col gap-2 md:mt-1">
+                <ul className="mt-1.5 flex flex-col gap-2 md:mt-0.5">
                   {tasks.map((task, i) =>
                     rowOf(
                       task,
@@ -611,7 +611,7 @@ function List({
               {away.length > 0 ? (
                 <ul
                   aria-label="Snoozed"
-                  className={`flex flex-col gap-2 ${tasks.length > 0 ? "mt-10" : "mt-3 md:mt-1"}`}
+                  className={`flex flex-col gap-2 ${tasks.length > 0 ? "mt-10" : "mt-1.5 md:mt-0.5"}`}
                 >
                   {away.map((task) => rowOf(task, false))}
                 </ul>

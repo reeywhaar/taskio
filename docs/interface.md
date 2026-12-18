@@ -474,7 +474,7 @@ telling one window from another at a glance, which is a job for a 16px tile rath
 repainting every button — and it comes from a short list rather than a picker, because eight
 obviously different colors do that job and sixteen million do not.
 
-A group moves to another project with Move… in its dialog, chosen from the same pills. It takes
+A group moves to another project with Move in its dialog, chosen from the same pills. It takes
 the tasks it shows — every one carrying all of its tags, finished and binned ones too — and their
 tags join the new project's arrangement in the order the old one had them. What was typed into
 the dialog is saved on the way, and a group that was on screen takes the list with it.
@@ -636,10 +636,10 @@ nothing, and there is no Select to press first. Unticking the last one ends it, 
 cross. While picking, a press anywhere on a card picks it rather than opening it, and the mark on
 the right keeps its place but is not drawn.
 
-A ticked box turns the toolbar under the tags into the selection's row: the actions stand where
-the segments did, and Agent access, the count and a cross to stop stand at the end where New
-task was. One row swapped for another at the same height, so nothing under it moves. It used to
-be a bar docked over the foot of the list, which slid in and out, needed room kept for it at the
+A ticked box turns the toolbar under the tags into the selection's row: a cross to stop and the
+count, as one pill, then the actions, where the segments were, and Agent access at the end. One
+row swapped for another at the same height, so nothing under it moves. It used to be a bar
+docked over the foot of the list, which slid in and out, needed room kept for it at the
 end of the list, and was a second place to look.
 
 Select all is in More, and reads Select none once every row on screen is in, which takes only
@@ -680,11 +680,12 @@ A tag that starts half-lit has three stops for that reason, all → none → hal
 everybody or nobody carries has the two it always had, since there is no arrangement to return
 to.
 
-**The row reads from the left**: the actions, then the gap, then Agent access and what
-the row is about — the count and a cross to stop. The actions wrap among themselves, and the end
-keeps together on the first line with room for it.
+**The row reads from the left**: the way out and what it is about — a cross, then the count —
+then the actions, which wrap among themselves, and Agent access at the end, on the first line
+with room for it. The pill holds two figures of one width, so the actions after it do not move as
+the count goes up.
 
-**The ones used least are behind More**: Select all, Priority, Move… and Delete…. It opens below
+**The ones used least are behind More**: Select all, Priority, Move and Delete…. It opens below
 the row. Ten across, at the smallest size the buttons come in, still wrapped to a second line on
 a window between a tablet's and a laptop's with the rail open. Delete is among them because it
 asks first anyway, so a menu in front of it costs one press, not a mistake.
@@ -917,9 +918,11 @@ title. It closes without saving, which is the whole point of it.
 ## A button that stops to ask ends in an ellipsis
 
 The macOS rule. "…" says the press is not the whole of it: the command stops to ask something,
-and nothing happens until it is answered. A choice to make — Tag…, Move…. A question before it
-goes ahead — Revoke…, and Delete… where it confirms. A form it cannot run without — Change
-password…. Sign out… has one only on the browser in use, because only that one asks.
+and nothing happens until it is answered. A question before it goes ahead — Revoke…, and
+Delete… where it confirms. A form it cannot run without — Change password…. Sign out… has one
+only on the browser in use, because only that one asks. Choosing where a thing goes is not
+asking: Tag and Move open their pickers without one, in the selection's row and a group's
+dialog alike.
 
 A button that does its thing on the press has none, even when something opens. Delete in the task
 dialog deletes. View shows the description and asks nothing, and a recovery link is made the

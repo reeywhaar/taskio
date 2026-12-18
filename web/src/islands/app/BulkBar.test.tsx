@@ -119,13 +119,13 @@ describe("BulkBar", () => {
   // This one the view does fix: a todo list is all todos, so only one of the two can move them.
   it("offers the one status action the view leaves open", () => {
     const { unmount } = bar("todo");
-    expect(screen.getByRole("button", { name: "Mark done" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Mark as todo" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Todo" })).toBeNull();
     unmount();
 
     bar("done");
-    expect(screen.getByRole("button", { name: "Mark as todo" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Todo" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
   it("sets one priority across the selection", async () => {
@@ -196,7 +196,7 @@ describe("tagging a selection", () => {
 
   const open = (picked: Task[]) => {
     const rendered = bar("todo", picked);
-    fireEvent.click(screen.getByRole("button", { name: "Tag…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tag" }));
     return rendered;
   };
 
@@ -281,7 +281,7 @@ describe("tagging a selection", () => {
     expect(postTasksBulkTags).not.toHaveBeenCalled();
 
     // And the presses go with it: opening again reads the selection afresh.
-    fireEvent.click(screen.getByRole("button", { name: "Tag…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tag" }));
     expect(pill("work")).toBe("false");
   });
 });
@@ -294,12 +294,12 @@ describe("moving a selection", () => {
   it("moves it to the project pressed, and nowhere for the one it is in", async () => {
     bar();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
     fireEvent.click(await screen.findByRole("button", { name: "Main" }));
     expect(postTasksBulkProject).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
     fireEvent.click(await screen.findByRole("button", { name: "Garden" }));
     await waitFor(() =>
       expect(postTasksBulkProject).toHaveBeenCalledWith(ids, "garden"),

@@ -29,7 +29,7 @@ export type Editing = Group | "new" | null;
  * there, inventing a tag narrows the list to nothing, and here it is often the whole point —
  * naming the group is where somebody decides the tag exists, and the tasks follow.
  *
- * Move… takes it to another project with every task it shows, saved as it stands on the way.
+ * Move takes it to another project with every task it shows, saved as it stands on the way.
  */
 export function GroupDialog({
   editing,
@@ -134,7 +134,7 @@ export function GroupDialog({
             ) : null}
             {group && elsewhere ? (
               <Button disabled={!usable} onClick={() => setMoving(true)}>
-                Move…
+                Move
               </Button>
             ) : null}
             <span className="flex-1" />
