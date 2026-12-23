@@ -155,7 +155,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, docs *
 	s.handleAgent("POST /api/tasks/bulk/project", s.requireAuth(s.bulkProject))
 
 	s.handleAgent("POST /api/assets", s.requireAuth(s.putAsset))
-	s.handleAgent("GET /api/assets/{id}", s.requireAuth(s.getAsset))
+	s.handleAgent("GET /api/assets/{id}", s.requireEither(s.getAsset))
 
 	s.handleAgent("GET /api/scope", s.requireAuth(s.getScope))
 

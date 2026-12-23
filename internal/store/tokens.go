@@ -781,7 +781,7 @@ func (s *Store) tokenByKey(ctx context.Context, key []byte, now time.Time) (*Tok
 	tok.IdleTTL = time.Duration(idle) * time.Second
 
 	if !tok.Live(now) {
-		return nil, ErrNotFound
+		return nil, ErrTokenEnded
 	}
 	if tok.Projects, err = loadRows(ctx, s.reader, tok.ID); err != nil {
 		return nil, err

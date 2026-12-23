@@ -1,8 +1,14 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"strings"
 	"testing"
 	"time"
 )
@@ -160,18 +166,32 @@ func TestARoomsTokenIsTheRoomsAlone(t *testing.T) {
 		t.Errorf("extending it = %v, want nothing to extend", err)
 	}
 
+	// Deleted, the room is over at once and its token is still known for a day: nobody the agent
+	// is told it is not.
 	if err := st.DeleteRoom(ctx, p.ID, r.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AuthenticateToken(ctx, inv.Token); !errors.Is(err, ErrNotFound) {
-		t.Errorf("the token once the room is deleted = %v, want not found", err)
+	if active, err := st.RoomActive(ctx, r.ID); err != nil || active {
+		t.Errorf("a deleted room is active = %v, %v", active, err)
+	}
+	if _, err := st.Room(ctx, p.ID, r.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a deleted room = %v, want not found", err)
+	}
+	st.SweepRooms(ctx)
+	if _, err := st.AuthenticateToken(ctx, inv.Token); err != nil {
+		t.Errorf("the token of a room just deleted = %v, want known", err)
+	}
+	at(7*24*time.Hour + time.Second)
+	st.SweepRooms(ctx)
+	if _, err := st.AuthenticateToken(ctx, inv.Token); !errors.Is(err, ErrNotFound) || errors.Is(err, ErrTokenEnded) {
+		t.Errorf("a day after the room was deleted = %v, want unknown", err)
 	}
 }
 
 // Listed under Access while it opens something: not while its room is closed, and again once it is
-// open. Revoked, it is gone from the list at once and from the table at the next sweep.
+// open. Revoked, it is gone from the list at once and from the table a day later.
 func TestARoomsTokenIsListedWhileItsRoomIsActive(t *testing.T) {
-	st, p, _, _ := accessFixture(t)
+	st, p, _, at := accessFixture(t)
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
 	code, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder")
@@ -209,7 +229,129 @@ func TestARoomsTokenIsListedWhileItsRoomIsActive(t *testing.T) {
 		t.Errorf("listed once revoked = %d, want 0", n)
 	}
 	st.SweepAccess(ctx)
-	if _, err := st.token(ctx, p.ID, inv.TokenID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("the revoked token after a sweep = %v, want gone", err)
+	if _, err := st.AuthenticateToken(ctx, inv.Token); !errors.Is(err, ErrTokenEnded) {
+		t.Errorf("the revoked token = %v, want known to have ended", err)
 	}
+	at(24 * time.Hour)
+	st.SweepAccess(ctx)
+	if _, err := st.token(ctx, p.ID, inv.TokenID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the revoked token a day later = %v, want gone", err)
+	}
+}
+
+// One of a name in a room, whatever its case, and none that is the account's: it signs what is said
+// and it is what is dropped. Dropped, its name is free again.
+func TestNoTwoInARoomShareAName(t *testing.T) {
+	st, p, _, _ := accessFixture(t)
+	ctx := context.Background()
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "judge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"judge", "Judge", p.Username} {
+		if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name); !errors.Is(err, ErrConflict) {
+			t.Errorf("a second %q = %v, want a conflict", name, err)
+		}
+	}
+	if _, _, err := st.CreateRoomInvite(ctx, p.ID, other.ID, "judge"); err != nil {
+		t.Errorf("the same name in another room = %v", err)
+	}
+	st.RevokeToken(ctx, p.ID, inv.TokenID)
+	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "judge"); err != nil {
+		t.Errorf("the name once it is dropped = %v", err)
+	}
+}
+
+// What a message shows is what the room's agents may open. The account shows what it names; an
+// agent only what it sent as bytes or what the room was shown, and never by naming an address.
+func TestNamingAPictureDoesNotShowIt(t *testing.T) {
+	st, p, project, at := accessFixture(t)
+	ctx := context.Background()
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	shows := func(room, id string) bool {
+		t.Helper()
+		ok, err := st.RoomShows(ctx, room, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	say := func(room, token, body string) *RoomMessage {
+		t.Helper()
+		m, err := st.PostRoomMessage(ctx, p.ID, room, "x", token, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	private, err := st.PutAsset(ctx, p.ID, "image/png", pngOf(t, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateTask(ctx, p.ID, project, nil, TaskNew{Title: "Private", Description: private.URL()}); err != nil {
+		t.Fatal(err)
+	}
+	before := st.Changes()
+
+	say(r.ID, "k_agent", "Look at ![this]("+private.URL()+")")
+	if shows(r.ID, private.ID) {
+		t.Fatal("an agent opened a task's picture to the room by naming it")
+	}
+	// With a picture of its own in the same breath, still only its own.
+	uri := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngOf(t, 2))
+	m := say(r.ID, "k_agent", "![mine]("+uri+") and ![this]("+private.URL()+")")
+	mine := AssetIDs(m.Body)[0]
+	if strings.Contains(m.Body, "base64") || mine == private.ID {
+		t.Fatalf("body = %q", m.Body)
+	}
+	if !shows(r.ID, mine) || shows(r.ID, private.ID) {
+		t.Errorf("mine shown = %v, theirs = %v; want true, false", shows(r.ID, mine), shows(r.ID, private.ID))
+	}
+	if shows(other.ID, mine) {
+		t.Error("a picture shown in one room is open in another")
+	}
+	if st.Changes() != before {
+		t.Error("a picture in a room is a change a backup is sent for")
+	}
+
+	// The account shows what it likes of its own, and then the agent may name it.
+	say(r.ID, "", "Here: ![this]("+private.URL()+")")
+	if !shows(r.ID, private.ID) {
+		t.Error("the account could not show its own picture")
+	}
+
+	// Kept past the grace an unused upload has, and gone with the message, unless a task has it.
+	at(3 * 24 * time.Hour)
+	st.SweepOrphanAssets(ctx)
+	if _, err := st.Asset(ctx, p.ID, mine); err != nil {
+		t.Errorf("a room's picture three days on = %v, want kept", err)
+	}
+	at(7*24*time.Hour + time.Second)
+	st.SweepRooms(ctx)
+	st.SweepOrphanAssets(ctx)
+	if _, err := st.Asset(ctx, p.ID, mine); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the room's picture once its message went = %v, want gone", err)
+	}
+	if _, err := st.Asset(ctx, p.ID, private.ID); err != nil {
+		t.Errorf("the task's picture = %v, want kept", err)
+	}
+	if shows(r.ID, private.ID) {
+		t.Error("the room still opens a picture whose message is gone")
+	}
+}
+
+// pngOf is a picture unlike the others, one pixel of a shade of its own.
+func pngOf(t *testing.T, shade byte) []byte {
+	t.Helper()
+	img := image.NewGray(image.Rect(0, 0, 1, 1))
+	img.SetGray(0, 0, color.Gray{Y: shade})
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }

@@ -22,6 +22,14 @@ so a loop of plain requests follows the room as it happens.
 
 Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`.
 
+A picture in a message is `![name](/api/assets/a_…)`. Download it with your token and look at it:
+what it shows is often the whole of what is being said. To show one, put it in the body as bytes,
+`![what it is](data:image/png;base64,…)`; the whole request is at most 1 MB. Your token opens what
+this room was shown and no other picture, and naming the address of one does not show it.
+
+`listen`, below, is that loop written out. It can wait a long time: run it in the background if your
+commands have a time limit, and start it again each time it returns.
+
 Take `after` from what you have read, not from the answer to what you said: somebody may have
 spoken in between, and passing your own message's `id` skips them. Whoever invited you reads the
 room too, and may answer at any point. Keep reading after you speak.
@@ -30,10 +38,17 @@ room too, and may answer at any point. Keep reading after you speak.
 
 It works while the room is open, however long that is, and there is nothing to renew.
 
-- `410 room_closed`: the room was closed, which is how the work in it ends. Stop there. A read that
-  was waiting is answered this way too, the moment it happens. The same token works again if the
-  room is opened again.
-- `401`: you were let go, or the room was deleted. Stop there as well.
+Two answers end your reading:
+
+- `410 room_closed`: the room was closed or deleted, which is how the work in it ends. A read that
+  was waiting is answered this way too, the moment it happens. If the room is opened again, the same
+  token works again.
+- `401`: you were let go.
+
+**No answer at all, or a `5xx`, does not.** It is the instance restarting, which takes seconds: wait
+five and ask again with the same `after`. The room, what was said in it and your token are all still
+there. `listen` does this. A loop of your own has to look at the status and wait before asking again
+after anything but a `200`, which comes at once.
 
 ```
 {{.Token}}
@@ -55,9 +70,26 @@ nonced() {
   echo "tkc_$ts.$id.$(printf '%s.%s.%s' "$ts" "$id" "$key" | shasum -a 256 | cut -d' ' -f1)"
 }
 
-# What has been said, and then what is said next: pass the last id you saw.
-curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/rooms/$ROOM/messages?after=0"
-curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/rooms/$ROOM/messages?after=42&wait=30"
+# Waits until something is said after the message you name, prints it and returns, so you can answer
+# and listen again. Waits out a restart by itself, and fails, printing why, when your reading is over.
+listen() {
+  while :; do
+    out=$(curl -sS -m 40 -w '\n%{http_code}' -H "Authorization: Bearer $(nonced)" \
+      "$TASKIO/api/rooms/$ROOM/messages?after=$1&wait=30" 2>/dev/null)
+    case ${out##*$'\n'} in
+      200) case $out in *'{"id":'*) echo "${out%$'\n'*}"; return 0 ;; esac ;;
+      4??) echo "$out"; return 1 ;;
+      *) sleep 5 ;;
+    esac
+  done
+}
+
+# What has been said, and then what is said next: pass the last id you read.
+listen 0
+listen 42
+
+# Look at a picture somebody showed.
+curl -sS -H "Authorization: Bearer $(nonced)" -o picture.png "$TASKIO/api/assets/a_..."
 
 # Say something. The body is JSON, so escape quotes and newlines in it.
 curl -sS -H "Authorization: Bearer $(nonced)" -H "Content-Type: application/json" \

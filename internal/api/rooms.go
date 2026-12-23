@@ -199,14 +199,31 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(list) > 0 || wait == 0 {
 			out := make([]roomMessageBody, 0, len(list))
+			texts := make([]string, 0, len(list))
 			for _, m := range list {
 				out = append(out, renderRoomMessage(m))
+				texts = append(texts, m.Body)
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"messages": out})
+			body := map[string]any{"messages": out}
+			// For drawing, which a browser does. Not for an agent: a message can name a picture the
+			// room was never shown, and its size would be something said about it.
+			if tokenOf(r) == nil {
+				images, err := s.imagesIn(r, texts)
+				if err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				body["images"] = images
+			}
+			writeJSON(w, http.StatusOK, body)
 			return
 		}
 		select {
 		case <-r.Context().Done():
+			// The reader left, or the server is stopping, which cancels every request it holds. Then
+			// somebody is still there to be answered, and returning without a word is a 200 with
+			// nothing in it: an answer that is neither a message nor the lack of one.
+			writeJSON(w, http.StatusOK, map[string]any{"messages": []roomMessageBody{}})
 			return
 		case <-deadline.C:
 			wait = 0

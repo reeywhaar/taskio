@@ -31,6 +31,11 @@ var (
 	// Not found would tell it the project never was, and it has to be told what happened.
 	ErrGone = errors.New("gone")
 
+	// ErrTokenEnded is a token that was one of ours and has stopped: revoked, expired or left
+	// unused too long. Not found to anybody asking, and told apart for the log: whoever holds it
+	// was given it, and is not guessing.
+	ErrTokenEnded = fmt.Errorf("token ended: %w", ErrNotFound)
+
 	// ErrNotYours is a token changing what something else wrote: a comment is its writer's.
 	ErrNotYours = errors.New("not yours")
 )

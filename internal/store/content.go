@@ -45,20 +45,28 @@ const InlineMax = 20
 // which is what lets the extraction below look for a single shape and what keeps the description
 // cap measuring prose rather than base64.
 func (s *Store) inlineAssets(ctx context.Context, principalID, text string) (string, error) {
+	text, _, err := s.inlinePictures(ctx, principalID, text)
+	return text, err
+}
+
+// inlinePictures is inlineAssets, saying also which assets came in as bytes: what whoever wrote the
+// text had in hand, as against an address they only named.
+func (s *Store) inlinePictures(ctx context.Context, principalID, text string) (string, []string, error) {
 	matches := dataURI.FindAllStringSubmatchIndex(text, -1)
 	if len(matches) == 0 {
-		return text, nil
+		return text, nil, nil
 	}
 	if len(matches) > InlineMax {
-		return "", tooLarge("That is more than %d images in one task.", InlineMax)
+		return "", nil, tooLarge("That is more than %d images at once.", InlineMax)
 	}
 	limits, err := s.Limits(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	var (
 		out   strings.Builder
+		sent  []string
 		last  int
 		total int64
 	)
@@ -67,25 +75,26 @@ func (s *Store) inlineAssets(ctx context.Context, principalID, text string) (str
 		encoded := text[m[4]:m[5]]
 		body, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
-			return "", Invalid("One of those inline images is not valid base64.")
+			return "", nil, Invalid("One of those inline images is not valid base64.")
 		}
 		total += int64(len(body))
 		if total > limits.AssetMaxBytes {
-			return "", tooLarge("Inline images in one task come to more than %s.",
+			return "", nil, tooLarge("Inline images come to more than %s together.",
 				bytesName(limits.AssetMaxBytes))
 		}
 		// The identical path an upload takes: a shortcut here would be a second place for the
 		// SVG rule to be missing.
 		asset, err := s.PutAsset(ctx, principalID, kind, body)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
+		sent = append(sent, asset.ID)
 		out.WriteString(text[last:m[0]])
 		out.WriteString(asset.URL())
 		last = m[1]
 	}
 	out.WriteString(text[last:])
-	return out.String(), nil
+	return out.String(), sent, nil
 }
 
 // normalizeMentions rewrites every @prefix to the full id it names.

@@ -41,6 +41,24 @@ marked.use({
           )
         : html;
     },
+    /**
+     * A number and a dot on a line of its own is an ordered list of one empty item, which nobody
+     * who wrote "401." meant: it goes back to being what was typed.
+     *
+     * A list that reaches two digits says how many, for the stylesheet to leave room for: the
+     * marker hangs in the list's padding, and a longer one hung out past the edge of the card.
+     */
+    list(token) {
+      if (token.ordered && token.items.every((item) => !item.text.trim()))
+        return `<p>${token.items.map((item) => escapeText(item.raw.trim())).join("<br>")}</p>`;
+      const html = Renderer.prototype.list.call(this, token);
+      if (!token.ordered) return html;
+      const last = Number(token.start || 1) + token.items.length - 1;
+      const digits = Math.min(String(last).length, 5);
+      return digits < 2
+        ? html
+        : html.replace("<ol", `<ol data-digits="${digits}"`);
+    },
     // The box below stands in for it.
     checkbox: () => "",
     listitem(token) {

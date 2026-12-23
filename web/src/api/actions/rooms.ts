@@ -1,3 +1,4 @@
+import { rememberSizes, type ImageSize } from "@app/api/images";
 import { query, request } from "@app/api/transport";
 import type { Room, RoomMessage } from "@app/api/types";
 
@@ -18,9 +19,13 @@ export const deleteRoom = (id: string) =>
 
 /** A page of what was said after the message numbered after, oldest first. */
 export const getRoomMessages = (id: string, after = 0) =>
-  request<{ messages: RoomMessage[] }>(
+  request<{ messages: RoomMessage[]; images?: Record<string, ImageSize> }>(
     `/api/rooms/${id}/messages${query({ after })}`,
-  );
+  ).then((page) => {
+    // Before anything renders from them, as a task's are.
+    rememberSizes(page.images);
+    return page;
+  });
 
 /** Everything still kept, page after page: a week of a room is a few hundred messages at most. */
 export async function getAllRoomMessages(id: string): Promise<RoomMessage[]> {

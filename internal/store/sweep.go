@@ -107,14 +107,16 @@ func (s *Store) SweepOrphanAssets(ctx context.Context) (int64, error) {
 	res, err := s.writer.ExecContext(ctx,
 		`DELETE FROM assets
 		  WHERE created_at <= ?
-		    AND NOT EXISTS (SELECT 1 FROM task_assets WHERE task_assets.asset_id = assets.id)`,
+		    AND NOT EXISTS (SELECT 1 FROM task_assets WHERE task_assets.asset_id = assets.id)
+		    AND NOT EXISTS (SELECT 1 FROM room_message_assets r WHERE r.asset_id = assets.id)`,
 		unix(cutoff))
 	if err != nil {
 		return 0, fmt.Errorf("sweep assets: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		s.changedAll()
+		// Nothing referred to them, so nothing anybody wrote has changed.
+		s.notify("")
 	}
 	return n, nil
 }
@@ -163,13 +165,15 @@ func (s *Store) WouldSweep(ctx context.Context) (Counts, error) {
 	}
 	if err := q(&c.Assets,
 		`SELECT count(*) FROM assets WHERE created_at <= ?
-		   AND NOT EXISTS (SELECT 1 FROM task_assets WHERE task_assets.asset_id = assets.id)`,
+		   AND NOT EXISTS (SELECT 1 FROM task_assets WHERE task_assets.asset_id = assets.id)
+		    AND NOT EXISTS (SELECT 1 FROM room_message_assets r WHERE r.asset_id = assets.id)`,
 		unix(now.Add(-AssetGrace))); err != nil {
 		return c, err
 	}
 	if err := q(&c.Bytes,
 		`SELECT coalesce(sum(size), 0) FROM assets WHERE created_at <= ?
-		   AND NOT EXISTS (SELECT 1 FROM task_assets WHERE task_assets.asset_id = assets.id)`,
+		   AND NOT EXISTS (SELECT 1 FROM task_assets WHERE task_assets.asset_id = assets.id)
+		    AND NOT EXISTS (SELECT 1 FROM room_message_assets r WHERE r.asset_id = assets.id)`,
 		unix(now.Add(-AssetGrace))); err != nil {
 		return c, err
 	}

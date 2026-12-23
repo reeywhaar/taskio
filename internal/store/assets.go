@@ -154,7 +154,9 @@ func (s *Store) PutAsset(ctx context.Context, principalID, declared string, body
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	s.changed(principalID)
+	// Not a change by itself: a file is content once something refers to it, and the task that does
+	// is the change. One shown in a room never is, and a room sends no backup.
+	s.notify(principalID)
 	return asset, nil
 }
 

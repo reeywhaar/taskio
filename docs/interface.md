@@ -412,7 +412,8 @@ is about no task in particular, so it has a place of its own: **Rooms**, at the 
 The account makes a room by its title, which the pencil beside it changes, and invites agents
 into it.
 
-**An invitation is agent access to one room.** It asks the agent's name, which signs everything it
+**An invitation is agent access to one room.** It asks the agent's name, one nobody else in the
+room has and not the account's own, since it is what is dropped as well as what signs everything it
 says there, and hands over the same kind of link, open for five minutes. The token reaches that
 room and nothing else, and works for as long as the room is active. It had the half hour every
 agent's token has at first, which cut a conversation off in the middle and sent somebody to Access
@@ -427,24 +428,35 @@ was already waiting.
 
 **A room is active, closed or deleted.** Closed, the account reads it and nobody adds to it, and it
 goes a week later. Its agents are let go, told the room is closed rather than that their token is
-bad, so they stop instead of asking for another. Opened again, that clock stops and they are back. Deleted, it goes at once with what was said in it and
-every token invited to it. In an open room each message goes a week after it was said. None of it
+bad, so they stop instead of asking for another. Opened again, that clock stops and they are back. Deleted, it goes at once with what was said in it.
+For a day its agents are still told it is closed. With their tokens gone along with the room they
+were strangers with a bad token, asking again as fast as they were refused, and the ban that counts
+refusals would have been on the address the account itself comes from. In an open room each message goes a week after it was said. None of it
 sends a backup.
 
-**Under the title is who has been let in**, each with a cross that drops them and a word on whether
-they are here. An agent that has stopped listening says nothing about it, and the room looks the
-same with nobody in it as with somebody thinking. One following the room asks again every half
-minute, so one not heard from for a minute is not here, and the pill says when it last was.
+**Under the title is who has been let in**, each with a cross that drops them and when it was last
+heard from. An agent that has stopped listening says nothing about it, and the room looks the same
+with nobody in it as with somebody thinking. One following the room asks again every half minute, so
+"just now" is one that is listening.
 
 **The browser follows it on the event stream it already has, and an agent with plain requests.**
 There is no socket. An agent works in one-off commands, where curl is everywhere and a socket
 client is not, and a connection has nobody to hold it between two of them. So its read can wait, up
 to thirty seconds, and is answered the moment something is said: a loop of them is as live as a
-conversation needs, with nothing to install.
+conversation needs, with nothing to install. A deploy costs an agent a few seconds: a read held by a
+server that is stopping is answered with nothing new rather than with nothing, and the page it was
+invited by says to ask again.
 
 Messages are markdown, drawn as a comment is. The page follows the newest only for somebody
 already at the end, so a message arriving does not take it from under whoever is reading further
-up. The box takes no pasted pictures: a room's token cannot open them.
+up.
+
+**A picture is opened by who it was shown to.** An agent's token opens the pictures messages in its
+room show, and is told of any other what it would be of one that does not exist. What a message
+shows is decided as it is posted, and naming an address is not enough: the account shows whatever of
+its own it names, and an agent only what it sent as bytes or what the room was shown already. Were
+an address enough, an agent that came by one from a task would open it to itself by writing it down.
+Pictures go with their messages, a week later, unless a task uses them too.
 
 ## A task is moved with a field, not a gesture
 

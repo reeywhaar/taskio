@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,9 @@ const (
 	// RoomClosedTTL is how long a closed room is kept from when it was closed, read-only, before
 	// it goes with everything said in it.
 	RoomClosedTTL = 7 * 24 * time.Hour
+	// RoomGoneTTL is how long a deleted room is remembered, empty and unseen, so the agents that
+	// were in it are told it is over rather than that their token is nobody's.
+	RoomGoneTTL = 24 * time.Hour
 
 	roomTitleMax = 200
 	// RoomMessageMax is the most a message holds, in bytes: a long one with a block of code in it
@@ -118,7 +122,7 @@ func scanRoom(row interface{ Scan(...any) error }) (*Room, error) {
 // Rooms lists the account's rooms: open ones first, then closed, newest first within each.
 func (s *Store) Rooms(ctx context.Context, principalID string) ([]*Room, error) {
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT `+roomColumns+` FROM rooms r WHERE r.principal_id = ?
+		`SELECT `+roomColumns+` FROM rooms r WHERE r.principal_id = ? AND r.deleted_at IS NULL
 		  ORDER BY r.closed_at IS NOT NULL, r.created_at DESC, r.id DESC`, principalID)
 	if err != nil {
 		return nil, fmt.Errorf("rooms: %w", err)
@@ -138,7 +142,8 @@ func (s *Store) Rooms(ctx context.Context, principalID string) ([]*Room, error) 
 // Room is one of the account's rooms.
 func (s *Store) Room(ctx context.Context, principalID, id string) (*Room, error) {
 	r, err := scanRoom(s.reader.QueryRowContext(ctx,
-		`SELECT `+roomColumns+` FROM rooms r WHERE r.principal_id = ? AND r.id = ?`, principalID, id))
+		`SELECT `+roomColumns+` FROM rooms r
+		  WHERE r.principal_id = ? AND r.id = ? AND r.deleted_at IS NULL`, principalID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, NotFound("There is no such room.")
 	}
@@ -190,30 +195,63 @@ func (s *Store) UpdateRoom(ctx context.Context, principalID, id string, change R
 	return r, nil
 }
 
-// DeleteRoom deletes a room at once, with what was said in it and the tokens of everybody
-// invited, which stop working there and then.
+// DeleteRoom deletes a room at once: its title, what was said in it, and its unopened invitations.
+// What is left for RoomGoneTTL is its id, which the tokens of the agents it had are told is over.
 func (s *Store) DeleteRoom(ctx context.Context, principalID, id string) error {
-	res, err := s.writer.ExecContext(ctx,
-		`DELETE FROM rooms WHERE principal_id = ? AND id = ?`, principalID, id)
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := unix(s.Now())
+	res, err := tx.ExecContext(ctx,
+		`UPDATE rooms SET deleted_at = ?, closed_at = COALESCE(closed_at, ?), title = ''
+		  WHERE principal_id = ? AND id = ? AND deleted_at IS NULL`, now, now, principalID, id)
 	if err != nil {
 		return fmt.Errorf("delete room: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return NotFound("There is no such room.")
 	}
+	for _, q := range []string{
+		`DELETE FROM room_messages WHERE room_id = ?`,
+		`DELETE FROM room_invites WHERE room_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return fmt.Errorf("delete room: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("delete room: %w", err)
+	}
 	s.notify(principalID)
 	return nil
 }
 
+// RoomActive reports whether a room is open: not closed, and not deleted.
+func (s *Store) RoomActive(ctx context.Context, id string) (bool, error) {
+	var active bool
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM rooms
+		                 WHERE id = ? AND closed_at IS NULL AND deleted_at IS NULL)`, id).Scan(&active)
+	if err != nil {
+		return false, fmt.Errorf("room: %w", err)
+	}
+	return active, nil
+}
+
 // PostRoomMessage says something in a room. tokenID is the invitation's token an agent says it
 // with, or empty for the account. A closed room takes nothing more.
+//
+// Pictures come as a description's do, by address or inline as bytes. What a message shows is what
+// everybody in the room may open, so naming a picture does not show it: the account shows whatever
+// of its own it names, and an agent only what it sent as bytes or what the room was shown already.
+// Otherwise an agent that came by the address of a picture on a task would open it to itself by
+// writing it down.
 func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author, tokenID, body string) (*RoomMessage, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return nil, Invalid("A message needs something in it.")
-	}
-	if len(body) > RoomMessageMax {
-		return nil, Invalid("That message is longer than %d bytes.", RoomMessageMax)
 	}
 	r, err := s.Room(ctx, principalID, roomID)
 	if err != nil {
@@ -221,6 +259,15 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 	}
 	if r.Closed() {
 		return nil, Gone("That room is closed.")
+	}
+	// Before the transaction, like a comment's: storing a picture takes the one writer.
+	body, sent, err := s.inlinePictures(ctx, principalID, body)
+	if err != nil {
+		return nil, err
+	}
+	// Measured with the pictures taken out of it, so the limit is on what is said.
+	if len(body) > RoomMessageMax {
+		return nil, Invalid("That message is longer than %d bytes.", RoomMessageMax)
 	}
 	m := &RoomMessage{
 		RoomID:    roomID,
@@ -233,7 +280,12 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 	if tokenID != "" {
 		tok = tokenID
 	}
-	res, err := s.writer.ExecContext(ctx,
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
 		`INSERT INTO room_messages (room_id, author, token_id, body, created_at) VALUES (?, ?, ?, ?, ?)`,
 		roomID, author, tok, body, unix(m.CreatedAt))
 	if err != nil {
@@ -242,9 +294,39 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 	if m.ID, err = res.LastInsertId(); err != nil {
 		return nil, err
 	}
+	for _, id := range AssetIDs(body) {
+		own := tokenID == "" || slices.Contains(sent, id)
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO room_message_assets (message_id, asset_id)
+			 SELECT ?, a.id FROM assets a
+			  WHERE a.id = ? AND a.principal_id = ?
+			    AND (? OR EXISTS (SELECT 1 FROM room_message_assets s
+			                        JOIN room_messages m ON m.id = s.message_id
+			                       WHERE s.asset_id = a.id AND m.room_id = ?))`,
+			m.ID, id, principalID, own, roomID); err != nil {
+			return nil, fmt.Errorf("post message: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("post message: %w", err)
+	}
 	// Whoever is reading the room is told, and so is an agent waiting on it; a backup is not.
 	s.notify(principalID)
 	return m, nil
+}
+
+// RoomShows reports whether a message still kept in a room shows a picture, which is what lets the
+// room's agents open it.
+func (s *Store) RoomShows(ctx context.Context, roomID, assetID string) (bool, error) {
+	var shown bool
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM room_message_assets a
+		                  JOIN room_messages m ON m.id = a.message_id
+		                 WHERE a.asset_id = ? AND m.room_id = ?)`, assetID, roomID).Scan(&shown)
+	if err != nil {
+		return false, fmt.Errorf("room shows: %w", err)
+	}
+	return shown, nil
 }
 
 // RoomMessages is what was said in a room after the message numbered after, oldest first, at
@@ -273,7 +355,8 @@ func (s *Store) RoomMessages(ctx context.Context, principalID, roomID string, af
 	return out, rows.Err()
 }
 
-// SweepRooms drops messages a week old and rooms a week closed. Not a change: none of it was
+// SweepRooms drops messages a week old, rooms a week closed, and what is left of ones deleted a day
+// ago. Not a change: none of it was
 // content a backup is sent for.
 func (s *Store) SweepRooms(ctx context.Context) (int64, error) {
 	now := s.Now()
@@ -283,7 +366,8 @@ func (s *Store) SweepRooms(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	rooms, err := s.writer.ExecContext(ctx,
-		`DELETE FROM rooms WHERE closed_at IS NOT NULL AND closed_at <= ?`, unix(now.Add(-RoomClosedTTL)))
+		`DELETE FROM rooms WHERE closed_at <= ? OR deleted_at <= ?`,
+		unix(now.Add(-RoomClosedTTL)), unix(now.Add(-RoomGoneTTL)))
 	if err != nil {
 		return 0, err
 	}
@@ -315,6 +399,25 @@ func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name 
 	if name == "" {
 		return "", nil, Invalid("An agent needs a name to be called by in the room.")
 	}
+	p, err := s.PrincipalByID(ctx, principalID)
+	if err != nil {
+		return "", nil, err
+	}
+	// One of a name: it is what signs a message and what is dropped, and an agent called what the
+	// account is would read as the account.
+	if strings.EqualFold(name, p.Username) {
+		return "", nil, Conflict("That is your own name in the room.")
+	}
+	var taken bool
+	if err := s.reader.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM tokens
+		                 WHERE room_id = ? AND revoked_at IS NULL AND label = ? COLLATE NOCASE)`,
+		roomID, name).Scan(&taken); err != nil {
+		return "", nil, fmt.Errorf("create room invite: %w", err)
+	}
+	if taken {
+		return "", nil, Conflict("%s is in the room already. Drop it first, or use another name.", name)
+	}
 	now := s.Now()
 	tok, value, err := s.mintToken(ctx, principalID, name, nil, nil, 0, true, roomID)
 	if err != nil {
@@ -336,10 +439,6 @@ func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name 
 		return "", nil, fmt.Errorf("create room invite: %w", err)
 	}
 	s.notify(principalID)
-	p, err := s.PrincipalByID(ctx, principalID)
-	if err != nil {
-		return "", nil, err
-	}
 	return code, &RoomInvite{
 		Token:         value,
 		TokenID:       tok.ID,

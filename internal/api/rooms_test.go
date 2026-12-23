@@ -1,8 +1,11 @@
 package api
 
 import (
+	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strconv"
 	"strings"
@@ -83,7 +86,7 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 	}
 
 	// Closed, the agent is let go, reading included, and told why; the account still reads it.
-	// Open again, the same token goes on. Deleted, the token goes with it.
+	// Open again, the same token goes on. Deleted, it is over for good.
 	c.do("PATCH", "/api/rooms/"+room, `{"status":"closed"}`)
 	for _, method := range []string{"GET", "POST"} {
 		r := a.do(method, "/api/rooms/"+room+"/messages", `{"body":"One more"}`)
@@ -99,8 +102,11 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 		t.Errorf("the agent once it is open again = %s", r.Status)
 	}
 	c.do("DELETE", "/api/rooms/"+room, "")
-	if r := a.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusUnauthorized {
-		t.Errorf("the token once the room is deleted = %s, want 401", r.Status)
+	if r := a.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusGone {
+		t.Errorf("the agent once the room is deleted = %s, want 410", r.Status)
+	}
+	if r := c.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusNotFound {
+		t.Errorf("the account reading a deleted room = %s, want 404", r.Status)
 	}
 }
 
@@ -188,6 +194,110 @@ func TestClosingARoomEndsTheReadAnAgentIsWaitingOn(t *testing.T) {
 	}
 	if lines := warnings(buf); len(lines) != 0 {
 		t.Errorf("warnings = %q, want none", lines)
+	}
+}
+
+// A server that is stopping cancels the reads it holds, and each is still answered: with nothing
+// new, rather than with a 200 and no body at all.
+func TestAStoppingServerAnswersTheReadsItHolds(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+
+	ctx, stop := context.WithCancel(context.Background())
+	r := httptest.NewRequest("GET", "/api/rooms/"+room+"/messages?wait=10", nil).WithContext(ctx)
+	r.Header.Set("Authorization", "Bearer "+a.secret)
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { s.ServeHTTP(w, r); close(done) }()
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read was still held")
+	}
+	if got := strings.TrimSpace(w.Body.String()); w.Code != http.StatusOK || got != `{"messages":[]}` {
+		t.Errorf("answer = %d %q, want an empty list", w.Code, got)
+	}
+}
+
+// An agent that has not noticed it is over asks again as fast as it is refused, and its address is
+// as likely as not the account's own: none of it may be what a ban counts.
+func TestAnAgentThatMissedTheEndIsNotAGuess(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	buf := logged(s)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, dropped := invite(t, s, c, room, "dropped")
+	_, stayed := invite(t, s, c, room, "stayed")
+
+	tokens := c.json(c.do("GET", "/api/tokens", ""))["tokens"].([]any)
+	for _, each := range tokens {
+		if tok := each.(map[string]any); tok["label"] == "dropped" {
+			c.do("DELETE", "/api/tokens/"+tok["id"].(string), "")
+		}
+	}
+	for range 12 {
+		if r := dropped.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("a dropped agent = %s, want 401", r.Status)
+		}
+	}
+	c.do("DELETE", "/api/rooms/"+room, "")
+	for range 12 {
+		if r := stayed.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusGone {
+			t.Fatalf("an agent of a deleted room = %s, want 410", r.Status)
+		}
+	}
+	if lines := warnings(buf); len(lines) != 0 {
+		t.Errorf("warnings = %q, want none", lines)
+	}
+
+	// A token that was never one of ours still counts.
+	stranger := &agent{t: t, server: s, secret: stayed.secret[:len(stayed.secret)-4] + "zzzz"}
+	stranger.do("GET", "/api/tasks", "")
+	if lines := warnings(buf); len(lines) != 1 || !strings.Contains(lines[0], "token refused") {
+		t.Errorf("warnings for a stranger = %q, want one refusal", lines)
+	}
+}
+
+// A room's token opens a picture its room was shown, and is told of any other what it would be of
+// one that does not exist; a browser is sent the sizes to draw them at, and an agent is not.
+func TestARoomsAgentOpensWhatTheRoomWasShown(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+
+	const dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+	raw, _ := base64.StdEncoding.DecodeString(dot)
+	me, _ := c.json(c.do("GET", "/api/auth/me", ""))["id"].(string)
+	asset, err := st.PutAsset(context.Background(), me, "image/png", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := a.do("GET", asset.URL(), ""); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("a picture nobody showed = %s, want 404", r.Status)
+	}
+	a.do("POST", "/api/rooms/"+room+"/messages", `{"body":"![x](`+asset.URL()+`)"}`)
+	if r := a.do("GET", asset.URL(), ""); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("a picture the agent named = %s, want 404", r.Status)
+	}
+	if got := a.json(a.do("GET", "/api/rooms/"+room+"/messages", "")); got["images"] != nil {
+		t.Errorf("sizes sent to an agent = %v", got["images"])
+	}
+	c.do("POST", "/api/rooms/"+room+"/messages", `{"body":"![x](`+asset.URL()+`)"}`)
+	if r := a.do("GET", asset.URL(), ""); r.StatusCode != http.StatusOK || string(mustRead(r)) != string(raw) {
+		t.Errorf("a picture the account showed = %s", r.Status)
+	}
+	images, _ := c.json(c.do("GET", "/api/rooms/"+room+"/messages", ""))["images"].(map[string]any)
+	if images[asset.ID] == nil {
+		t.Errorf("sizes sent to a browser = %v", images)
+	}
+	c.do("PATCH", "/api/rooms/"+room, `{"status":"closed"}`)
+	if r := a.do("GET", asset.URL(), ""); r.StatusCode != http.StatusGone {
+		t.Errorf("a picture once the room is closed = %s, want 410", r.Status)
 	}
 }
 

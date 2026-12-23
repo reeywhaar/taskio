@@ -265,3 +265,24 @@ it("says a picture still uploading is on its way", () => {
   );
   expect(html).not.toContain("<img");
 });
+
+const html = (source: string) =>
+  render(source)
+    .map((b) => (b instanceof Rendered ? b.html : b.source))
+    .join("")
+    .replace(/\n/g, "");
+
+describe("a number and a dot", () => {
+  // It is a list of one empty item to markdown, and an answer to whoever typed it.
+  it("is what was typed when nothing follows it", () => {
+    expect(html("Who?\n\n401.\n\nThat one.")).toBe(
+      "<p>Who?</p><p>401.</p><p>That one.</p>",
+    );
+  });
+
+  // The marker hangs in the padding, and three digits hung out past the card.
+  it("says how many digits a long list needs room for", () => {
+    expect(html("401. Unauthorized")).toContain('<ol data-digits="3"');
+    expect(html("1. One\n2. Two")).toBe("<ol><li>One</li><li>Two</li></ol>");
+  });
+});

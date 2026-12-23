@@ -7,6 +7,7 @@ import {
   postRoomInvite,
   postRoomMessage,
 } from "@app/api/actions/rooms";
+import { postAssets } from "@app/api/actions/assets";
 import { deleteTokensById } from "@app/api/actions/tokens";
 import type { Room, RoomMessage, Token } from "@app/api/types";
 import { Rooms } from "@app/islands/app/Rooms";
@@ -20,6 +21,7 @@ let rooms: Room[] = [];
 let messages: RoomMessage[] = [];
 let tokens: Token[] = [];
 
+vi.mock("@app/api/actions/assets", () => ({ postAssets: vi.fn() }));
 vi.mock("@app/api/actions/tokens", () => ({
   getTokens: () => Promise.resolve({ tokens }),
   deleteTokensById: vi.fn(() => Promise.resolve()),
@@ -121,7 +123,7 @@ describe("Rooms", () => {
     );
   });
 
-  it("lists who is in the room and whether they are here, and drops one", async () => {
+  it("lists who is in the room and when each was last heard from, and drops one", async () => {
     const now = Date.now() / 1000;
     const agent = (id: string, more: Partial<Token>) =>
       ({ id, label: id, room: PLANNING, revoked_at: null, ...more }) as Token;
@@ -140,7 +142,7 @@ describe("Rooms", () => {
       within(list)
         .getAllByRole("listitem")
         .map((item) => item.textContent),
-    ).toEqual(["builderhere", "judgeseen 5 mins ago", "latenot joined yet"]);
+    ).toEqual(["builderjust now", "judge5 mins ago", "latenot joined yet"]);
 
     fireEvent.click(within(list).getByRole("button", { name: "Drop judge" }));
     await waitFor(() => expect(deleteTokensById).toHaveBeenCalled());
@@ -162,6 +164,37 @@ describe("Rooms", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("sends a picture once it has uploaded, and not its placeholder", async () => {
+    let land!: (asset: object) => void;
+    vi.mocked(postAssets).mockReturnValue(
+      new Promise((resolve) => {
+        land = resolve as typeof land;
+      }),
+    );
+    vi.mocked(postRoomMessage).mockClear();
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const box = (await screen.findByRole("textbox", {
+      name: "Message",
+    })) as HTMLTextAreaElement;
+    const file = new File(["x"], "shot.png", { type: "image/png" });
+    fireEvent.paste(box, { clipboardData: { files: [file] } });
+    await waitFor(() => expect(box.value).toContain("uploading-"));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(postRoomMessage).not.toHaveBeenCalled();
+
+    land({ url: "/api/assets/a_1", image: true });
+    await waitFor(() =>
+      expect(postRoomMessage).toHaveBeenCalledWith(
+        PLANNING,
+        "![shot.png](/api/assets/a_1)",
+      ),
+    );
+    await waitFor(() => expect(box.value).toBe(""));
   });
 
   it("reads a closed room and takes nothing more in it", async () => {

@@ -73,7 +73,7 @@ time=2026-11-22T09:14:05.871Z level=WARN msg="token refused" ip=203.0.113.9
 | --- | --- |
 | `sign-in refused` | a wrong password, or an account that does not exist; the two read the same |
 | `sign-in rate limited` | too many tries for one account, or for the whole instance |
-| `token refused` | a token that is not one of ours, revoked, expired, or its account disabled |
+| `token refused` | a token that is not one of ours, or its account disabled. One of ours that was revoked or has expired is not here: whoever holds it was given it, and is not guessing |
 | `token rate limited` | too many token requests from one address |
 | `link refused` | an invitation or recovery link that is not one of ours |
 | `link rate limited` | recovery links being tried faster than sign-ins are allowed |

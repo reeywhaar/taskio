@@ -56,6 +56,20 @@ func drawnSize(size imagesize.Size) imageBody {
 	return imageBody{Width: w, Height: h}
 }
 
+// imagesIn is the size each picture some words name is meant to be drawn at, by asset id, so it is
+// drawn at that size from the first frame rather than a pixel for a pixel.
+func (s *Server) imagesIn(r *http.Request, texts []string) (map[string]imageBody, error) {
+	sizes, err := s.store.AssetSizes(r.Context(), principalOf(r).ID, store.AssetIDs(texts...))
+	if err != nil {
+		return nil, err
+	}
+	images := make(map[string]imageBody, len(sizes))
+	for id, size := range sizes {
+		images[id] = drawnSize(size)
+	}
+	return images, nil
+}
+
 // getAsset serves one, scoped to its owner.
 //
 // The headers are belt and braces against the allowlist and the sniff both being wrong: a file
@@ -64,7 +78,21 @@ func drawnSize(size imagesize.Size) imageBody {
 // Disposition is per type rather than always inline: an image or a PDF is meant to be looked at,
 // and everything else is handed over as a download, because a browser that decides for itself
 // what a .txt is has to be told not to.
+//
+// A room's token opens what its room was shown and nothing else, and is told of anything else what
+// it would be of a picture that does not exist.
 func (s *Server) getAsset(w http.ResponseWriter, r *http.Request) {
+	if tok := tokenOf(r); tok != nil && tok.RoomID != "" {
+		shown, err := s.store.RoomShows(r.Context(), tok.RoomID, r.PathValue("id"))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !shown {
+			refuse(w, http.StatusNotFound, CodeNotFound, "There is no such image.")
+			return
+		}
+	}
 	asset, err := s.store.Asset(r.Context(), principalOf(r).ID, r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, err)

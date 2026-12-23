@@ -36,6 +36,8 @@ export function Editor({
   prompt = "Markdown. Paste a file, or @ a task.",
   onSubmit,
   autoFocus = false,
+  short = false,
+  label,
   handle,
 }: {
   value: string;
@@ -49,6 +51,10 @@ export function Editor({
   onSubmit?: () => void;
   /** Taken by the dialog it opens in, where the box is the whole of what the dialog is for. */
   autoFocus?: boolean;
+  /** A few lines rather than a page: a box that stays on screen under what it adds to. */
+  short?: boolean;
+  /** What the box is, where nothing beside it says so. */
+  label?: string;
   /** For a field beside it to hand it files: a paste into a task's title lands here. */
   handle?: Ref<EditorHandle>;
 }) {
@@ -169,7 +175,8 @@ export function Editor({
         <textarea
           ref={ref}
           data-autofocus={autoFocus || undefined}
-          rows={10}
+          aria-label={label}
+          rows={short ? 2 : 10}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -196,7 +203,9 @@ export function Editor({
             e.preventDefault();
             void upload(files);
           }}
-          className="grip min-h-40 w-full flex-auto border-0 bg-transparent p-3 text-fg focus:outline-none"
+          className={`w-full flex-auto border-0 bg-transparent p-3 text-fg focus:outline-none ${
+            short ? "resize-none" : "grip min-h-40"
+          }`}
           placeholder={prompt}
         />
 

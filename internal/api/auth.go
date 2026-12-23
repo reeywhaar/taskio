@@ -153,17 +153,33 @@ func (s *Server) requireSession(next http.HandlerFunc) http.Handler {
 // A room's token is refused here: it lists no projects, which for any other token is every one
 // of them, and it reaches its room and nothing else. See requireRoom.
 func (s *Server) requireAuth(next http.HandlerFunc) http.Handler {
-	return s.authed(next, false)
+	return s.authed(next, taskRoute)
 }
 
 // requireRoom admits a session, or the token of an invitation to the room the path names. Only a
 // room's own token: one for tasks reaches no room, and one for another room reaches this one no
 // more than a stranger does.
 func (s *Server) requireRoom(next http.HandlerFunc) http.Handler {
-	return s.authed(next, true)
+	return s.authed(next, roomRoute)
 }
 
-func (s *Server) authed(next http.HandlerFunc, room bool) http.Handler {
+// requireEither admits what either of those does, for the one thing a task and a room both have: a
+// picture. A room's token arrives with nothing said about what it may reach here, so the handler
+// has to ask.
+func (s *Server) requireEither(next http.HandlerFunc) http.Handler {
+	return s.authed(next, eitherRoute)
+}
+
+// Which tokens a route is for.
+type routeKind int
+
+const (
+	taskRoute routeKind = iota
+	roomRoute
+	eitherRoute
+)
+
+func (s *Server) authed(next http.HandlerFunc, kind routeKind) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		presented := bearer(r)
 		if presented == "" && r.Header.Get("Authorization") == "" {
@@ -187,6 +203,11 @@ func (s *Server) authed(next http.HandlerFunc, room bool) http.Handler {
 				// The log says which, for the value's own shape and timestamp only. It never
 				// reads the token table, so it is no oracle for whether an id exists.
 				s.refused(r, "token refused", "id", refusal.ID, "reason", refusal.Reason)
+			} else if errors.Is(err, store.ErrTokenEnded) {
+				// Not a refusal a ban counts: it proved a token this issued, so it is an agent that
+				// has not noticed yet, asking again as fast as it is answered, and its address is as
+				// likely as not the account's own.
+				s.log.Info("token ended", "ip", s.clientOf(r))
 			} else {
 				s.refused(r, "token refused")
 			}
@@ -201,19 +222,19 @@ func (s *Server) authed(next http.HandlerFunc, room bool) http.Handler {
 			return
 		}
 		switch {
-		case !room && tok.RoomID != "":
+		case kind == taskRoute && tok.RoomID != "":
 			refuse(w, http.StatusForbidden, CodeForbidden, "That token is a room's, and reaches the room and nothing else.")
 			return
-		case room && tok.RoomID == "":
+		case kind == roomRoute && tok.RoomID == "":
 			refuse(w, http.StatusForbidden, CodeForbidden, "That token reaches no room. A room gives an agent its own when it is invited.")
 			return
-		case room && tok.RoomID != r.PathValue("id"):
+		case kind == roomRoute && tok.RoomID != r.PathValue("id"):
 			// Said as if there were no such room: what other rooms there are is not this
 			// token's to learn.
 			refuse(w, http.StatusNotFound, CodeNotFound, "There is no such room.")
 			return
 		}
-		if room && !s.roomOpen(w, r, tok) {
+		if tok.RoomID != "" && !s.roomOpen(w, r, tok) {
 			return
 		}
 		reach, err := tok.Reach()
@@ -235,16 +256,15 @@ func (s *Server) authed(next http.HandlerFunc, room bool) http.Handler {
 // room is closed knows it is done. Nor is it written down as a refusal, which is what a ban counts:
 // an agent following a room would be banned for the room having been closed.
 func (s *Server) roomOpen(w http.ResponseWriter, r *http.Request, tok *store.Token) bool {
-	room, err := s.store.Room(r.Context(), tok.PrincipalID, tok.RoomID)
+	active, err := s.store.RoomActive(r.Context(), tok.RoomID)
 	if err != nil {
 		s.fail(w, r, err)
 		return false
 	}
-	if room.Closed() {
+	if !active {
 		refuse(w, http.StatusGone, CodeRoomClosed, "That room is closed.")
-		return false
 	}
-	return true
+	return active
 }
 
 // refused writes down a refusal at the door, with who it came from, for fail2ban or anything

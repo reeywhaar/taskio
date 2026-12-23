@@ -16,6 +16,7 @@ import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
 import type { Room, RoomMessage, Token } from "@app/api/types";
 import { ago } from "@app/ago";
 import { copy } from "@app/clipboard";
+import { whole } from "@app/uploads";
 import { Button } from "@app/components/Button";
 import { useConfirm } from "@app/components/Confirm";
 import { Dialog } from "@app/components/Dialog";
@@ -27,6 +28,7 @@ import {
   CrossIcon,
   PencilIcon,
 } from "@app/components/icons/Icon";
+import { Editor, sendKeys } from "@app/islands/app/Editor";
 import { Preview } from "@app/islands/app/Preview";
 import type { Location } from "@app/islands/app/route";
 
@@ -440,27 +442,17 @@ function RoomView({
   );
 }
 
-/**
- * How long since an agent's last request before it is no longer here. One following the room asks
- * again within half a minute, which is the longest a read waits, so twice that is a miss and not
- * just a slow answer.
- */
-const HERE = 60;
-
-/** Whether an agent is listening, or when it last was. */
-function presence(token: Token): string {
-  if (!token.last_used_at) return "not joined yet";
-  return Date.now() / 1000 - token.last_used_at < HERE
-    ? "here"
-    : `seen ${ago(token.last_used_at)}`;
-}
+/** When an agent was last heard from. One following the room asks at least every half minute, so
+ *  "just now" is one that is listening. */
+const seen = (token: Token) =>
+  token.last_used_at ? ago(token.last_used_at) : "not joined yet";
 
 /**
  * Who has been let in, each with a way to let them go.
  *
  * An agent that stopped listening says nothing about it: the room goes on looking the same and
- * nobody answers, so each says whether it is here. Asked again every few seconds, because being
- * seen is not a change anybody is told of.
+ * nobody answers, so each says when it was last heard from. Asked again every few seconds, because
+ * being seen is not a change anybody is told of.
  */
 function Agents({ room }: { room: string }) {
   const client = useQueryClient();
@@ -497,7 +489,7 @@ function Agents({ room }: { room: string }) {
             <CrossIcon className="size-3.5" />
           </button>
           <span className="min-w-0 truncate pl-1 text-fg">{agent.label}</span>
-          <span className="shrink-0 pr-2.5 pl-1.5">{presence(agent)}</span>
+          <span className="shrink-0 pr-2.5 pl-1.5">{seen(agent)}</span>
         </li>
       ))}
     </ul>
@@ -532,14 +524,23 @@ function Composer({ id, onSent }: { id: string; onSent: () => void }) {
   const client = useQueryClient();
   const [body, setBody] = useState("");
   const send = useMutation({
-    mutationFn: () => postRoomMessage(id, body),
-    onSuccess: () => {
-      setBody("");
+    // A picture still on its way is waited for: what is said here is not edited after.
+    mutationFn: async (typed: string) => {
+      const text = await whole(typed);
+      if (!text.trim()) throw new Error("There is nothing left to send.");
+      await postRoomMessage(id, text);
+      return text;
+    },
+    onSuccess: (text, typed) => {
+      // Only what was sent: with a picture to wait for there is time to have typed more.
+      setBody((now) => (now === typed || now === text ? "" : now));
       onSent();
       void client.invalidateQueries({ queryKey: qk.rooms });
     },
   });
-  const ready = body.trim() !== "" && !send.isPending;
+  const submit = () => {
+    if (body.trim() && !send.isPending) send.mutate(body);
+  };
 
   return (
     <form
@@ -547,23 +548,17 @@ function Composer({ id, onSent }: { id: string; onSent: () => void }) {
       className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-3 pb-4 max-md:sticky max-md:bottom-0 max-md:bg-page max-md:pt-2 md:px-6 md:pt-1.5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready) send.mutate();
+        submit();
       }}
     >
-      <textarea
-        aria-label="Message"
-        rows={3}
+      <Editor
+        short
+        label="Message"
         value={body}
-        onChange={(e) => setBody(e.target.value)}
-        onKeyDown={(e) => {
-          // Cmd or Ctrl and Enter sends, as a comment does; Enter alone is a new line.
-          if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
-          if (e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          if (ready) send.mutate();
-        }}
-        placeholder="Message, in markdown"
-        className="sunken w-full resize-none rounded-lg bg-bg p-3 text-base text-fg focus:outline-none"
+        onChange={setBody}
+        prompt={`Message. Markdown${sendKeys() ? `; ${sendKeys()} sends` : ""}.`}
+        limits={{ assetMax: 10 << 20 }}
+        onSubmit={submit}
       />
       <div className="flex items-center gap-2">
         {send.isError ? (
@@ -573,7 +568,12 @@ function Composer({ id, onSent }: { id: string; onSent: () => void }) {
         ) : (
           <span className="flex-1" />
         )}
-        <Button type="submit" variant="solid" size="bar" disabled={!ready}>
+        <Button
+          type="submit"
+          variant="solid"
+          size="bar"
+          disabled={!body.trim() || send.isPending}
+        >
           Send
         </Button>
       </div>

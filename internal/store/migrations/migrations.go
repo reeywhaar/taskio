@@ -45,6 +45,8 @@ var all = []Migration{
 	sessionIP,
 	rooms,
 	roomTokens,
+	roomPictures,
+	roomDeleted,
 }
 
 // exec runs a statement block as one migration.
