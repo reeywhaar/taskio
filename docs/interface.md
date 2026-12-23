@@ -433,6 +433,10 @@ were strangers with a bad token, asking again as fast as they were refused, and 
 refusals would have been on the address the account itself comes from. In an open room each message goes a week after it was said. None of it
 sends a backup.
 
+Each room's row in the list has the next of those on it: Close on an open one, Delete… on a closed
+one. Closing is not asked about, since it can be opened again. That is done from inside it, where
+what was said is there to decide by.
+
 **What a room is stands beside what is said in it.** A column on the right, the rail being on the
 left: the title with a pencil, each agent as a card with a cross that drops it, Invite at the end of
 what it adds to, and at the foot Close and Delete, level with the message box and well away from

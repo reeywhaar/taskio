@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  deleteRoom,
   patchRoom,
   postRoom,
   postRoomInvite,
@@ -123,10 +124,35 @@ describe("Rooms", () => {
   it("lists the open rooms, and the closed apart", async () => {
     const onGo = vi.fn();
     mount(<Rooms location={at({ name: "rooms" })} onGo={onGo} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Planning/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Planning/ }));
     expect(onGo).toHaveBeenCalledWith(at({ name: "room", id: PLANNING }));
     expect(screen.getByRole("heading", { name: "Closed" })).toBeDefined();
-    expect(screen.getByRole("button", { name: /Done with/ })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^Done with/ })).toBeDefined();
+  });
+
+  it("closes an open room from the list, and deletes a closed one once asked", async () => {
+    const onGo = vi.fn();
+    mount(<Rooms location={at({ name: "rooms" })} onGo={onGo} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Close Planning" }),
+    );
+    await waitFor(() =>
+      expect(patchRoom).toHaveBeenCalledWith(PLANNING, { status: "closed" }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Delete Planning" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Close Done with" }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Done with" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(deleteRoom).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteRoom).toHaveBeenCalledWith(DONE));
+    // Neither opens the room it is on.
+    expect(onGo).not.toHaveBeenCalled();
   });
 
   it("makes a room by its title and opens it", async () => {
@@ -472,10 +498,10 @@ describe("Rooms", () => {
   it("says how much is unread in each room", async () => {
     rooms = [{ ...room(PLANNING, "Planning"), unread: 3 }, room(DONE, "Quiet")];
     mount(<Rooms location={at({ name: "rooms" })} onGo={vi.fn()} />);
-    const row = await screen.findByRole("button", { name: /Planning/ });
+    const row = await screen.findByRole("button", { name: /^Planning/ });
     expect(row.textContent).toContain("3 unread");
     expect(
-      screen.getByRole("button", { name: /Quiet/ }).textContent,
+      screen.getByRole("button", { name: /^Quiet/ }).textContent,
     ).not.toContain("unread");
   });
 

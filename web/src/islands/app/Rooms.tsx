@@ -145,34 +145,101 @@ function RoomRows({
   return (
     <ul className="flex flex-col gap-2">
       {rooms.map((room) => (
-        <li key={room.id}>
-          <button
-            type="button"
-            onClick={() => onOpen(room.id)}
-            className="raised flex w-full items-baseline gap-3 rounded-lg bg-bg px-3 py-2.5 text-left"
-          >
-            <span
-              className={`min-w-0 flex-1 truncate ${room.status === "closed" ? "text-muted" : ""}`}
-            >
-              {room.title}
-            </span>
-            {room.unread > 0 ? (
-              <span className="shrink-0 text-xs font-medium text-brand tabular-nums">
-                {room.unread} unread
-              </span>
-            ) : null}
-            <span className="shrink-0 text-xs text-faint">
-              {room.status === "closed" && room.closed_at
-                ? `closed ${ago(room.closed_at)}`
-                : room.last_at
-                  ? ago(room.last_at)
-                  : "nothing said yet"}
-            </span>
-          </button>
-        </li>
+        <RoomRow key={room.id} room={room} onOpen={() => onOpen(room.id)} />
       ))}
     </ul>
   );
+}
+
+/**
+ * A room in the list, and the one thing done to it from there: closing it, or once closed deleting
+ * it. Opening it again is for inside, where what was said is there to decide by.
+ */
+function RoomRow({ room, onOpen }: { room: Room; onOpen: () => void }) {
+  const { status, remove, askRemove } = useChanges(room.id, room.title);
+  const closed = room.status === "closed";
+  return (
+    // The button lies over the card's end and is not in it: a button cannot hold another, and the
+    // card would go in with it when pressed. As wide whichever it is, so the times line up.
+    <li className="relative">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="raised flex w-full items-center gap-x-3 rounded-lg bg-bg py-2.5 pr-21 pl-3 text-left max-sm:flex-wrap"
+      >
+        <span
+          className={`min-w-0 flex-1 truncate max-sm:basis-full ${closed ? "text-muted" : ""}`}
+        >
+          {room.title}
+        </span>
+        {room.unread > 0 ? (
+          <span className="shrink-0 text-xs font-medium text-brand tabular-nums">
+            {room.unread} unread
+          </span>
+        ) : null}
+        <span className="shrink-0 text-xs text-faint">
+          {closed && room.closed_at
+            ? `closed ${ago(room.closed_at)}`
+            : room.last_at
+              ? ago(room.last_at)
+              : "nothing said yet"}
+        </span>
+      </button>
+      <span className="absolute inset-y-0 right-2 flex items-center">
+        {closed ? (
+          <Button
+            size="compact"
+            variant="danger"
+            className="w-16"
+            aria-label={`Delete ${room.title}`}
+            disabled={remove.isPending}
+            onClick={() => void askRemove()}
+          >
+            Delete…
+          </Button>
+        ) : (
+          <Button
+            size="compact"
+            className="w-16"
+            aria-label={`Close ${room.title}`}
+            disabled={status.isPending}
+            onClick={() => status.mutate("closed")}
+          >
+            Close
+          </Button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/** Closing a room, opening it again and deleting it, the same from inside it and from the list. */
+function useChanges(id: string, title = "", onDeleted?: () => void) {
+  const client = useQueryClient();
+  const confirm = useConfirm();
+  const refresh = () => client.invalidateQueries({ queryKey: qk.rooms });
+  const status = useMutation({
+    mutationFn: (next: Room["status"]) => patchRoom(id, { status: next }),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: () => deleteRoom(id),
+    onSuccess: () => {
+      void refresh();
+      onDeleted?.();
+    },
+  });
+  const askRemove = async () => {
+    const yes = await confirm({
+      title: `Delete ${title}?`,
+      message:
+        "Everything said in it goes, and every agent invited loses its way in.",
+      confirm: "Delete",
+      danger: true,
+    });
+    if (yes) remove.mutate();
+  };
+  return { status, remove, askRemove };
 }
 
 /** A room's title: for a new one, or given one, for that room in place of the title it has. */
@@ -268,7 +335,6 @@ function RoomView({
   onTask: (id: string) => void;
 }) {
   const client = useQueryClient();
-  const confirm = useConfirm();
   const rooms = useQuery({ queryKey: qk.roomList, queryFn: getRooms });
   const room = rooms.data?.rooms.find((r) => r.id === id);
   const messages = useQuery({
@@ -278,29 +344,7 @@ function RoomView({
   const [inviting, setInviting] = useState(false);
   const [renaming, setRenaming] = useState(false);
 
-  const refresh = () => client.invalidateQueries({ queryKey: qk.rooms });
-  const status = useMutation({
-    mutationFn: (next: Room["status"]) => patchRoom(id, { status: next }),
-    onSuccess: refresh,
-  });
-  const remove = useMutation({
-    mutationFn: () => deleteRoom(id),
-    onSuccess: () => {
-      void refresh();
-      onBack();
-    },
-  });
-
-  const askRemove = async () => {
-    const yes = await confirm({
-      title: `Delete ${room?.title}?`,
-      message:
-        "Everything said in it goes, and every agent invited loses its way in.",
-      confirm: "Delete",
-      danger: true,
-    });
-    if (yes) remove.mutate();
-  };
+  const { status, remove, askRemove } = useChanges(id, room?.title, onBack);
 
   // Not while the list is on its way: a room just made is not in the one from before it.
   const missing = rooms.isSuccess && !rooms.isFetching && !room;
