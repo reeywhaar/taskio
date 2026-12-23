@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+
+import { readAnswers } from "@app/answers";
+
+const asked = (body: string) => readAnswers(body).answers;
+const offer = (...answers: string[]) =>
+  answers.map((answer) => `[[answer: ${answer}]]`).join("\n");
+
+describe("answers", () => {
+  it("reads them off the end, in order, apart from what is asked", () => {
+    expect(
+      readAnswers(
+        "Keep the old one?\n\n[[answer: Yes]]\n[[ Answer:  No, drop it ]] \n",
+      ),
+    ).toEqual({ text: "Keep the old one?", answers: ["Yes", "No, drop it"] });
+    expect(asked("Q?\n[[answer: a | b]]\n\n[[answer: c: d]]")).toEqual([
+      "a | b",
+      "c: d",
+    ]);
+    expect(asked("Q?\n[[answer: Yes]] [[answer: No]]")).toEqual(["Yes", "No"]);
+    expect(asked(`Q?\n${offer("rows[0]", "[none]")}`)).toEqual([
+      "rows[0]",
+      "[none]",
+    ]);
+  });
+
+  // Without the brackets it is something somebody wrote.
+  it("reads none that are not in brackets", () => {
+    expect(asked("Q?\nanswer: Yes\nanswer: No")).toEqual([]);
+    expect(asked("Q?\n`[[answer: Yes]]`\n`[[answer: No]]`")).toEqual([]);
+  });
+
+  it("leaves one, and more than five, as they were typed", () => {
+    const one = `Keep it?\n${offer("Yes")}`;
+    expect(readAnswers(one)).toEqual({ text: one, answers: [] });
+    expect(asked(`Keep it?\n${offer("Yes", "Yes")}`)).toEqual([]);
+    expect(asked(offer("1", "2", "3", "4", "5", "6"))).toEqual([]);
+    expect(asked(offer("1", "2", "3", "4", "5"))).toHaveLength(5);
+  });
+
+  it("reads none further up, nor in a block of code", () => {
+    const two = offer("Yes", "No");
+    expect(asked(`${two}\nis how it is written`)).toEqual([]);
+    expect(asked(`\`\`\`\nQ?\n${two}\n\`\`\``)).toEqual([]);
+    expect(asked(`\`\`\`\nQ?\n${two}`)).toEqual([]);
+    expect(asked(`\`\`\`\ncode\n\`\`\`\n${two}`)).toHaveLength(2);
+  });
+});

@@ -7,6 +7,7 @@ import {
   putGroupsOrder,
 } from "@app/api/actions/groups";
 import { getProjects, putProjectsOrder } from "@app/api/actions/projects";
+import { getRooms } from "@app/api/actions/rooms";
 import { getTokens } from "@app/api/actions/tokens";
 import type { Group, GroupTodo, Project, Token } from "@app/api/types";
 import { qk } from "@app/api/keys";
@@ -142,17 +143,26 @@ export function Nav({
   const current = (groups.data?.groups ?? []).find((g) => litBy(g.tags));
   const color = current?.color ?? "";
 
+  // What agents have said in the rooms since each was last read.
+  const rooms = useQuery({ queryKey: qk.roomList, queryFn: getRooms });
+  const unread = (rooms.data?.rooms ?? []).reduce((n, r) => n + r.unread, 0);
+  const inRoom = location.route.name === "room" ? location.route.id : undefined;
+  const room = rooms.data?.rooms.find((r) => r.id === inRoom)?.title;
+
   // The tab's name, here with its icon: both say where the list is, and this is where the
   // project's and the group's names already are. The location alone has only slugs.
   useEffect(() => {
     document.title = title(location, {
       project: opened?.name,
       group: current?.name,
+      room,
     });
-  }, [location, opened?.name, current?.name]);
+  }, [location, opened?.name, current?.name, room]);
 
   // The tab wears it, which is the whole point of a group having one: two windows open on two
-  // groups are two icons rather than two of the same icon.
+  // groups are two icons rather than two of the same icon. A dot on it while a room has something
+  // unread, wherever in taskio the tab is: another tab is where somebody waiting on an agent is.
+  const dotted = unread > 0;
   useEffect(() => {
     const links =
       document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]');
@@ -160,9 +170,10 @@ export function Nav({
       // The .ico is for browsers that will not read an svg, and they will not read a data URI
       // of one either: it is left alone and stays the brand.
       if (link.type !== "image/svg+xml") continue;
-      link.href = color ? markURI(color) : "/favicon.svg";
+      link.href =
+        color || dotted ? markURI(color || undefined, dotted) : "/favicon.svg";
     }
-  }, [color]);
+  }, [color, dotted]);
 
   /** A project as the URL says it: the open one as it is said now, the default as nothing. */
   const slugOf = (project: Project) =>
@@ -271,6 +282,8 @@ export function Nav({
       <li className="mt-auto pt-12">
         <Item
           label="Rooms"
+          count={unread}
+          countSays={`${unread} unread`}
           lit={
             location.route.name === "rooms" || location.route.name === "room"
           }

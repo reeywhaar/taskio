@@ -9,11 +9,14 @@ import {
   patchRoom,
   postRoom,
   postRoomInvite,
+  postRoomMessage,
+  postRoomRead,
   type RoomInvite,
 } from "@app/api/actions/rooms";
 import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
 import type { Room, RoomMessage } from "@app/api/types";
 import { ago } from "@app/ago";
+import { readAnswers } from "@app/answers";
 import { copy } from "@app/clipboard";
 import { excerpt } from "@app/markdown";
 import { readReply, writeReply } from "@app/replyTo";
@@ -55,6 +58,7 @@ export function Rooms({
     <div className="flex min-h-0 flex-1 flex-col">
       {location.route.name === "room" ? (
         <RoomView
+          key={location.route.id}
           id={location.route.id}
           onBack={() => go({ name: "rooms" })}
           onTask={(id) => go({ name: "task", id })}
@@ -149,6 +153,11 @@ function RoomRows({
             >
               {room.title}
             </span>
+            {room.unread > 0 ? (
+              <span className="shrink-0 text-xs font-medium text-brand tabular-nums">
+                {room.unread} unread
+              </span>
+            ) : null}
             <span className="shrink-0 text-xs text-faint">
               {room.status === "closed" && room.closed_at
                 ? `closed ${ago(room.closed_at)}`
@@ -302,6 +311,36 @@ function RoomView({
   // a phone, and whichever is not scrolling has nothing left to scroll, so both are asked.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+
+  // Read once its end is on screen in a tab somebody is looking at. One behind another is not, and
+  // what arrives there stays unread, which is what the dot on the tab is for.
+  const last = messages.data?.at(-1)?.id ?? 0;
+  const unread = room?.unread ?? 0;
+  const read = useRef(() => {});
+  const readTo = useRef(0);
+  useEffect(() => {
+    read.current = () => {
+      if (
+        !unread ||
+        last <= readTo.current ||
+        !atEnd.current ||
+        document.visibilityState !== "visible"
+      )
+        return;
+      const before = readTo.current;
+      readTo.current = last;
+      postRoomRead(id, last).then(
+        () => client.invalidateQueries({ queryKey: qk.roomList }),
+        // Asked again at the next message, or the next look at it.
+        () => (readTo.current = before),
+      );
+    };
+    const look = () => read.current();
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [client, id, last, unread]);
+
   useEffect(() => {
     const list = scroller.current;
     if (!list) return;
@@ -320,6 +359,7 @@ function RoomView({
       atEnd.current = both.every(
         (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40,
       );
+      read.current();
     };
     const keep = new ResizeObserver(() => {
       if (atEnd.current) for (const el of both) el.scrollTop = el.scrollHeight;
@@ -335,6 +375,19 @@ function RoomView({
   }, [missing]);
 
   const box = useRef<EditorHandle>(null);
+
+  /** What the account last said to a message, in the words it said it. */
+  const replied = (to: number) => {
+    const mine = messages.data?.filter(
+      (m) => !m.agent && readReply(m.body).to === to,
+    );
+    const latest = mine?.at(-1);
+    return latest && readReply(latest.body).text.trim();
+  };
+  // What somebody says themselves is always brought into view.
+  const toEnd = () => {
+    atEnd.current = true;
+  };
 
   if (missing) {
     return (
@@ -475,6 +528,9 @@ function RoomView({
                   message={m}
                   find={(n) => messages.data.find((each) => each.id === n)}
                   onTask={onTask}
+                  room={id}
+                  replied={replied}
+                  onSaid={room && !closed ? toEnd : undefined}
                   onReply={
                     room && !closed
                       ? () =>
@@ -489,14 +545,7 @@ function RoomView({
       </div>
 
       {room && !closed ? (
-        <Composer
-          id={id}
-          handle={box}
-          // What somebody says themselves is always brought into view.
-          onSent={() => {
-            atEnd.current = true;
-          }}
-        />
+        <Composer id={id} handle={box} onSent={toEnd} />
       ) : room ? (
         <p className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-1.5 pb-4 text-sm text-muted md:px-6">
           This room is closed. Reopen it to say something.
@@ -649,7 +698,7 @@ function Answered({ id, message }: { id: number; message?: RoomMessage }) {
   const box = "mb-1.5 flex w-full gap-2 border-l-[3px] border-line pl-2";
   if (!message)
     return <p className={`${box} text-xs text-faint`}>#{id} is gone</p>;
-  const { text } = readReply(message.body);
+  const { text } = readAnswers(readReply(message.body).text);
   const picture = firstPicture(text);
   const words = excerpt(text)
     .map((piece) => (piece.br ? "\n" : piece.text))
@@ -679,16 +728,28 @@ function Message({
   message,
   find,
   onTask,
+  room,
+  replied,
+  onSaid,
   onReply,
 }: {
   message: RoomMessage;
+  room: string;
   /** Another of the room's messages, by its number. */
   find: (id: number) => RoomMessage | undefined;
   onTask: (id: string) => void;
+  /** What the account last said to a message. */
+  replied: (to: number) => string | undefined;
+  /** One of the answers it offers was sent. Left out where nothing more can be said. */
+  onSaid?: () => void;
   /** Answers it. Left out where nothing more can be said. */
   onReply?: () => void;
 }) {
-  const { to, text } = readReply(message.body);
+  const { to, text: body } = readReply(message.body);
+  // An agent's only: the account has nobody to press what it offers.
+  const { text, answers } = message.agent
+    ? readAnswers(body)
+    : { text: body, answers: [] };
   return (
     <li
       data-still
@@ -724,7 +785,73 @@ function Message({
       {text.trim() ? (
         <Preview source={text} onMention={(id) => onTask(id)} />
       ) : null}
+      {answers.length > 0 ? (
+        <Answers
+          room={room}
+          to={message.id}
+          answers={answers}
+          picked={replied(message.id)}
+          onSaid={onSaid}
+        />
+      ) : null}
     </li>
+  );
+}
+
+/**
+ * What an agent offers as answers, each a button that says it: most of what one asks is answered in
+ * a word. A press sends a reply like any other, so the agent reads nothing new.
+ *
+ * The one last said is lit, and the others still work, since a press sends at once and a finger
+ * slips. Answered in other words, none is.
+ */
+function Answers({
+  room,
+  to,
+  answers,
+  picked,
+  onSaid,
+}: {
+  room: string;
+  to: number;
+  answers: string[];
+  picked?: string;
+  onSaid?: () => void;
+}) {
+  const client = useQueryClient();
+  const send = useMutation({
+    mutationFn: (answer: string) =>
+      postRoomMessage(room, writeReply(to, answer)),
+    onSuccess: () => {
+      onSaid?.();
+      return client.invalidateQueries({ queryKey: qk.rooms });
+    },
+  });
+  // Lit as it is pressed: until the answer is back among the messages it is the one being sent.
+  const lit = send.isPending ? send.variables : picked;
+  return (
+    <div className="mt-2.5 mb-0.5 flex flex-wrap items-center gap-2">
+      {answers.map((answer) => (
+        <Button
+          key={answer}
+          size="compact"
+          variant={answer === lit ? "solid" : "quiet"}
+          aria-pressed={answer === lit}
+          disabled={!onSaid}
+          onClick={() => {
+            if (answer !== lit && !send.isPending) send.mutate(answer);
+          }}
+          className="max-w-full text-left"
+        >
+          {answer}
+        </Button>
+      ))}
+      {send.isError ? (
+        <span role="alert" className="text-xs text-accent">
+          That was not sent. Press it again.
+        </span>
+      ) : null}
+    </div>
   );
 }
 

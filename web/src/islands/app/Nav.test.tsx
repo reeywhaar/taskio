@@ -63,6 +63,16 @@ vi.mock("@app/api/actions/tokens", () => {
       }),
   };
 });
+let unread = [0, 0];
+vi.mock("@app/api/actions/rooms", () => ({
+  getRooms: () =>
+    Promise.resolve({
+      rooms: [
+        { id: "rm_1", title: "Planning", status: "active", unread: unread[0] },
+        { id: "rm_2", title: "Garden", status: "active", unread: unread[1] },
+      ],
+    }),
+}));
 vi.mock("@app/api/actions/tags", () => ({
   getTags: () => Promise.resolve({ tags: [] }),
 }));
@@ -125,6 +135,40 @@ describe("Nav", () => {
       expect(count.textContent).toBe("2");
       expect(links[i]!.contains(count)).toBe(true);
     });
+  });
+
+  it("counts what is unread beside Rooms, with a dot on the tab", async () => {
+    const icon = document.createElement("link");
+    icon.rel = "icon";
+    icon.type = "image/svg+xml";
+    document.head.append(icon);
+    unread = [2, 1];
+    const { unmount } = mount(<Nav location={at([])} onGo={vi.fn()} />);
+    const counts = await screen.findAllByTitle("3 unread");
+    const links = screen.getAllByRole("link", { name: "Rooms" });
+    expect(counts.length).toBe(links.length);
+    expect(links[0]!.contains(counts[0]!)).toBe(true);
+    expect(decodeURIComponent(icon.href)).toContain("<circle");
+    unmount();
+
+    unread = [0, 0];
+    mount(<Nav location={at([])} onGo={vi.fn()} />);
+    await screen.findAllByTitle("2 active agent accesses");
+    await waitFor(() => expect(icon.href).toMatch(/\/favicon\.svg$/));
+    expect(screen.queryByTitle(/unread/)).toBeNull();
+    icon.remove();
+  });
+
+  it("names the room in the tab's title", async () => {
+    mount(
+      <Nav
+        location={{ ...at([]), route: { name: "room", id: "rm_2" } }}
+        onGo={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(document.title).toBe("Garden • Rooms :: taskio"),
+    );
   });
 
   it("lights the open project when nothing is filtered", async () => {

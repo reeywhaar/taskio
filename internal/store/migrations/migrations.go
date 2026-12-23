@@ -48,6 +48,8 @@ var all = []Migration{
 	roomPictures,
 	roomDeleted,
 	agentStatus,
+	roomRead,
+	replyBrackets,
 }
 
 // exec runs a statement block as one migration.

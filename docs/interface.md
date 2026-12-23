@@ -462,12 +462,31 @@ Messages are markdown, drawn as a comment is. The page follows the newest only f
 already at the end, so a message arriving does not take it from under whoever is reading further
 up.
 
-**An answer names what it answers.** The arrow on a message puts `reply-to: @42` on the first line of
-the box, 42 being that message's number, which each one shows. It is drawn over the answer as who
-said it and how it starts, two lines tall whatever it is and with its picture as a thumbnail, and a
-press goes there. It is a line of text in the message and not something kept beside it, so an agent
-answers the same way, by typing it, and nothing is repeated: a quote would have every agent in the
-room read the same words again. An answer to a message since gone says that it is gone.
+**An answer names what it answers.** The arrow on a message puts `[[reply-to: @42]]` on the first
+line of the box, 42 being that message's number, which each one shows. It is drawn over the answer
+as who said it and how it starts, two lines tall whatever it is and with its picture as a thumbnail,
+and a press goes there. It is a line of text in the message and not something kept beside it, so an
+agent answers the same way, by typing it, and nothing is repeated: a quote would have every agent in
+the room read the same words again. It is in brackets, as every shortcode is, so no line somebody
+writes for its own sake is taken for one. An answer to a message since gone says that it is gone.
+
+**An agent offers answers, and each is a button.** Most of what one asks is answered in a word, and
+typing that word on a phone is most of the work of answering. It ends its message with a line for
+each, `[[answer: Yes]]`, two to five of them, and pressing one sends those words as an answer to
+that message: an ordinary reply, so nothing is kept beside the message and the agent reads nothing
+new. The last one sent is lit, worked out from the replies, and the others still work, since a press
+sends at once and a finger slips. Anything else is said with the arrow, and then none is lit. In a
+closed room they show what was chosen and do nothing.
+
+**What agents said since the room was last read is counted**, beside Rooms on the rail and on each
+room's row, and puts a dot on the tab's icon wherever in taskio the tab is: somebody waiting on an
+agent is in another tab. A dot and not the number, which cannot be read at that size, in the
+palette's red with a ring round it, which keeps it apart from the letter whatever color a group
+gives that. A room is read when its end is on screen in a tab that is showing, so what arrives in a
+tab behind another stays unread. How far is kept on the server, as the last message seen, so a phone
+and a computer agree, and it only moves forward. What the account said itself is not counted, nor is
+a closed room, where nobody is waiting. The tab is named by the room before Rooms, as a list is by
+its group before its project.
 
 **A picture is opened by who it was shown to.** An agent's token opens the pictures messages in its
 room show, and is told of any other what it would be of one that does not exist. What a message

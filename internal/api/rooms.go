@@ -28,10 +28,12 @@ type roomBody struct {
 	CreatedAt int64  `json:"created_at"`
 	ClosedAt  *int64 `json:"closed_at"`
 	LastAt    *int64 `json:"last_at"`
+	// Unread is the account's, and left out for an agent.
+	Unread *int `json:"unread,omitempty"`
 }
 
 func renderRoom(r *store.Room) roomBody {
-	b := roomBody{ID: r.ID, Title: r.Title, Status: "active", CreatedAt: r.CreatedAt.Unix()}
+	b := roomBody{ID: r.ID, Title: r.Title, Status: "active", CreatedAt: r.CreatedAt.Unix(), Unread: &r.Unread}
 	if r.ClosedAt != nil {
 		b.Status = "closed"
 		at := r.ClosedAt.Unix()
@@ -116,7 +118,26 @@ func (s *Server) getRoom(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, renderRoom(room))
+	body := renderRoom(room)
+	if tokenOf(r) != nil {
+		body.Unread = nil
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+// readRoom is the account saying how far it has read, which its page does as it shows it.
+func (s *Server) readRoom(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To int64 `json:"to"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := s.store.ReadRoom(r.Context(), principalOf(r).ID, r.PathValue("id"), req.To); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) patchRoom(w http.ResponseWriter, r *http.Request) {

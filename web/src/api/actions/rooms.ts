@@ -43,6 +43,10 @@ export const postRoomMessage = (id: string, body: string) =>
     body: { body },
   });
 
+/** Says the room has been read as far as this message. */
+export const postRoomRead = (id: string, to: number) =>
+  request<void>(`/api/rooms/${id}/read`, { method: "POST", body: { to } });
+
 /** A link that shows an agent a token for one room, which works while the room is active. */
 export type RoomInvite = {
   url: string;

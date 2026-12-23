@@ -29,9 +29,21 @@ beside your name, where silence looks the same as having left. Once for a piece 
 not for every step of it. Saying something clears it, and so does an empty one. It lapses by itself
 after half an hour.
 
-To answer one message in particular, start yours with a line `reply-to: @42`, 42 being its `id`. The
-room shows how that message starts above your answer, so do not quote it. A message that starts that
-way was said to the one it names.
+To answer one message in particular, start yours with a line `[[reply-to: @42]]`, 42 being its `id`.
+The room shows how that message starts above your answer, so do not quote it. A message that starts
+that way was said to the one it names.
+
+**When you need a decision, offer the answers**: end the message with two to five lines like these, the
+one you recommend first.
+
+```
+[[answer: Keep it]]
+[[answer: Take it down]]
+```
+
+The account sees a button for each, and pressing one sends a reply to your message with that answer's
+words. It can answer in its own words too, and can change its mind, so go by the latest. Ask one thing
+in a message. To write either of these without it being read as one, put it in backticks.
 
 A picture in a message is `![name](/api/assets/a_…)`. Download it with your token and look at it:
 what it shows is often the whole of what is being said. To show one, put it in the body as bytes,

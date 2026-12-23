@@ -47,6 +47,9 @@ type Room struct {
 	ClosedAt *time.Time
 	// LastAt is when the last message still kept was sent, if there is one.
 	LastAt *time.Time
+	// Unread is how many things agents have said since the account last read it. None in a closed
+	// room, where nothing is waiting to be answered.
+	Unread int
 }
 
 // Closed reports whether nothing more can be said in it.
@@ -110,13 +113,17 @@ func (s *Store) CreateRoom(ctx context.Context, principalID, title string) (*Roo
 }
 
 const roomColumns = `r.id, r.principal_id, r.title, r.created_at, r.closed_at,
-	(SELECT MAX(m.created_at) FROM room_messages m WHERE m.room_id = r.id)`
+	(SELECT MAX(m.created_at) FROM room_messages m WHERE m.room_id = r.id),
+	CASE WHEN r.closed_at IS NULL THEN
+		(SELECT COUNT(*) FROM room_messages m
+		  WHERE m.room_id = r.id AND m.id > r.read_to AND m.token_id IS NOT NULL)
+	ELSE 0 END`
 
 func scanRoom(row interface{ Scan(...any) error }) (*Room, error) {
 	r := &Room{}
 	var created int64
 	var closed, last sql.NullInt64
-	if err := row.Scan(&r.ID, &r.PrincipalID, &r.Title, &created, &closed, &last); err != nil {
+	if err := row.Scan(&r.ID, &r.PrincipalID, &r.Title, &created, &closed, &last, &r.Unread); err != nil {
 		return nil, err
 	}
 	r.CreatedAt = time.Unix(created, 0).UTC()
@@ -198,7 +205,29 @@ func (s *Store) UpdateRoom(ctx context.Context, principalID, id string, change R
 		return nil, fmt.Errorf("update room: %w", err)
 	}
 	s.notify(principalID)
-	return r, nil
+	return s.Room(ctx, principalID, id)
+}
+
+// ReadRoom says the account has read a room as far as a message. Kept here rather than in the
+// browser, so a phone and a computer agree. It only moves forward, and no further than what has been
+// said: a tab behind another one takes nothing back, and what is said next is new.
+func (s *Store) ReadRoom(ctx context.Context, principalID, id string, to int64) error {
+	if _, err := s.Room(ctx, principalID, id); err != nil {
+		return err
+	}
+	res, err := s.writer.ExecContext(ctx,
+		`UPDATE rooms SET read_to = seen.id
+		   FROM (SELECT MAX(id) AS id FROM room_messages WHERE room_id = ? AND id <= ?) AS seen
+		  WHERE rooms.principal_id = ? AND rooms.id = ? AND seen.id > rooms.read_to`,
+		id, to, principalID, id)
+	if err != nil {
+		return fmt.Errorf("read room: %w", err)
+	}
+	// The other tabs, which have the same count.
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		s.notify(principalID)
+	}
+	return nil
 }
 
 // DeleteRoom deletes a room at once: its title, what was said in it, and its unopened invitations.

@@ -179,6 +179,8 @@ export type Room = {
   closed_at: number | null;
   /** When the last message still kept was said. */
   last_at: number | null;
+  /** How many things agents have said since it was last read. None once it is closed. */
+  unread: number;
 };
 
 /** One thing said in a room. The body is markdown. */

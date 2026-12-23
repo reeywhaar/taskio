@@ -40,6 +40,14 @@ describe("the mark", () => {
     }
   });
 
+  it("has a dot when it is told to, whatever its color", () => {
+    expect(markSVG("#2563eb")).not.toContain("<circle");
+    expect(markSVG("#2563eb", true)).toContain("<circle");
+    expect(shapes(markSVG("#2563eb", true))).toEqual(
+      shapes(markSVG("#2563eb")),
+    );
+  });
+
   it("encodes to something an href can hold", () => {
     expect(markURI("#2563eb")).toMatch(/^data:image\/svg\+xml,%3Csvg/);
     expect(markURI()).not.toContain("#");

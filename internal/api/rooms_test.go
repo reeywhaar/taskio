@@ -73,6 +73,7 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 		{"GET", "/api/rooms", http.StatusUnauthorized},
 		{"POST", "/api/rooms/" + room + "/invites", http.StatusUnauthorized},
 		{"PATCH", "/api/rooms/" + room, http.StatusUnauthorized},
+		{"POST", "/api/rooms/" + room + "/read", http.StatusUnauthorized},
 	} {
 		if r := a.do(tc.method, tc.path, `{}`); r.StatusCode != tc.want {
 			t.Errorf("%s %s with the room's token = %s, want %d", tc.method, tc.path, r.Status, tc.want)
@@ -382,4 +383,67 @@ func TestARoomsAgentOpensWhatTheRoomWasShown(t *testing.T) {
 func mustRead(r *http.Response) []byte {
 	b, _ := io.ReadAll(r.Body)
 	return b
+}
+
+// What agents said since the account last looked, on the server so its phone and its computer agree.
+func TestARoomCountsWhatIsUnread(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	path := "/api/rooms/" + room
+	unread := func() any {
+		t.Helper()
+		return c.json(c.do("GET", "/api/rooms", ""))["rooms"].([]any)[0].(map[string]any)["unread"]
+	}
+	want := func(when string, n float64) {
+		t.Helper()
+		if got := unread(); got != n {
+			t.Errorf("%s: unread = %v, want %v", when, got, n)
+		}
+	}
+	say := func(who interface {
+		do(method, path, body string) *http.Response
+		json(*http.Response) map[string]any
+	}, body string) string {
+		t.Helper()
+		id, _ := who.json(who.do("POST", path+"/messages", `{"body":"`+body+`"}`))["id"].(float64)
+		return strconv.Itoa(int(id))
+	}
+	read := func(to string) {
+		t.Helper()
+		if r := c.do("POST", path+"/read", `{"to":`+to+`}`); r.StatusCode != http.StatusNoContent {
+			t.Fatalf("read to %s = %s", to, r.Status)
+		}
+	}
+	before := st.Changes()
+
+	want("nothing said", 0)
+	say(c, "Hello")
+	want("the account's own", 0)
+	first := say(a, "One")
+	last := say(a, "Two")
+	want("two from an agent", 2)
+	read(first)
+	want("the first read", 1)
+	read(last)
+	want("both read", 0)
+	read(first)
+	want("a tab that is behind", 0)
+
+	// No further than what was said, or whatever came next would be read already.
+	read("999999")
+	say(a, "Three")
+	want("said after reading all there was", 1)
+	if _, has := a.json(a.do("GET", path, ""))["unread"]; has {
+		t.Error("an agent is told what the account has read")
+	}
+	c.do("PATCH", path, `{"status":"closed"}`)
+	want("closed", 0)
+	if st.Changes() != before {
+		t.Error("reading a room is a change a backup is sent for")
+	}
+	if r := c.do("POST", "/api/rooms/rm_none/read", `{"to":1}`); r.StatusCode != http.StatusNotFound {
+		t.Errorf("a room that is not there = %s, want 404", r.Status)
+	}
 }

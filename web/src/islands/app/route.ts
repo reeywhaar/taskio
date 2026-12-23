@@ -145,12 +145,12 @@ const NAME = "taskio";
  */
 export function title(
   location: Location,
-  names: { project?: string; group?: string } = {},
+  names: { project?: string; group?: string; room?: string } = {},
 ): string {
   if (location.route.name === "settings") return `Settings :: ${NAME}`;
   if (location.route.name === "access") return `Access :: ${NAME}`;
   if (location.route.name === "rooms" || location.route.name === "room")
-    return `Rooms :: ${NAME}`;
+    return `${names.room ? `${names.room} • ` : ""}Rooms :: ${NAME}`;
   const { tags } = location.filters;
   const lit = names.group ?? tags.join(", ");
   const where = [lit, names.project].filter(Boolean).join(" • ");

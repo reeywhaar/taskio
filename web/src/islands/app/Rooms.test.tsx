@@ -6,6 +6,7 @@ import {
   postRoom,
   postRoomInvite,
   postRoomMessage,
+  postRoomRead,
 } from "@app/api/actions/rooms";
 import { postAssets } from "@app/api/actions/assets";
 import { deleteTokensById } from "@app/api/actions/tokens";
@@ -36,6 +37,7 @@ vi.mock("@app/api/actions/rooms", () => ({
   patchRoom: vi.fn(() => Promise.resolve({})),
   deleteRoom: vi.fn(() => Promise.resolve()),
   postRoomMessage: vi.fn(() => Promise.resolve({})),
+  postRoomRead: vi.fn(() => Promise.resolve()),
   postRoomInvite: vi.fn(() =>
     Promise.resolve({
       url: "https://taskio.example.com/access/xyz",
@@ -52,6 +54,7 @@ const room = (id: string, title: string, closed = false): Room => ({
   created_at: 1_800_000_000,
   closed_at: closed ? 1_800_000_100 : null,
   last_at: null,
+  unread: 0,
 });
 
 const say = (id: number, body: string): RoomMessage => ({
@@ -86,6 +89,11 @@ const paste = (box: HTMLElement, name: string) =>
   fireEvent.paste(box, {
     clipboardData: { files: [new File(["x"], name, { type: "image/png" })] },
   });
+const answer = (name: string) => screen.getByRole("button", { name });
+const lit = () =>
+  screen
+    .queryAllByRole("button", { pressed: true })
+    .map((button) => button.textContent);
 const pressSend = () =>
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -269,25 +277,25 @@ describe("Rooms", () => {
     const box = screen.getByRole("textbox", {
       name: "Message",
     }) as HTMLTextAreaElement;
-    await waitFor(() => expect(box.value).toBe("reply-to: @2\n"));
+    await waitFor(() => expect(box.value).toBe("[[reply-to: @2]]\n"));
     expect(document.activeElement).toBe(box);
     // There is nothing said yet.
     const send = screen.getByRole("button", { name: "Send" });
     expect((send as HTMLButtonElement).disabled).toBe(true);
 
-    fireEvent.change(box, { target: { value: "reply-to: @2\nLooking." } });
+    fireEvent.change(box, { target: { value: "[[reply-to: @2]]\nLooking." } });
     expect((send as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Reply to misha" }));
-    await waitFor(() => expect(box.value).toBe("reply-to: @1\nLooking."));
+    await waitFor(() => expect(box.value).toBe("[[reply-to: @1]]\nLooking."));
   });
 
   it("draws what a message answers, and says when it is gone", async () => {
     messages = [
       ...messages,
-      say(3, "reply-to: @2\nLooking."),
-      say(4, "reply-to: @3\nAnd?"),
-      say(5, "reply-to: @99\nWhat was that?"),
-      say(6, "reply-to: @1"),
+      say(3, "[[reply-to: @2]]\nLooking."),
+      say(4, "[[reply-to: @3]]\nAnd?"),
+      say(5, "[[reply-to: @99]]\nWhat was that?"),
+      say(6, "[[reply-to: @1]]"),
     ];
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
@@ -304,9 +312,94 @@ describe("Rooms", () => {
     expect(screen.queryByText(/reply-to/)).toBeNull();
   });
 
+  it("sends the answer pressed, and lights the last one sent", async () => {
+    const asked = "Keep the old one?\n[[answer: Yes]]\n[[answer: No]]";
+    // The account's own offers nothing: nobody is there to press it.
+    messages = [say(7, asked), { ...say(8, asked), agent: false }];
+    vi.mocked(postRoomMessage).mockClear();
+    vi.mocked(postRoomMessage).mockImplementation((_, body) => {
+      const sent = { ...say(9 + messages.length, body), agent: false };
+      messages = [...messages, sent];
+      return Promise.resolve(sent);
+    });
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByRole("button", { name: "Yes" });
+    expect(answer("Yes").getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(answer("Yes"));
+    await waitFor(() =>
+      expect(postRoomMessage).toHaveBeenLastCalledWith(
+        PLANNING,
+        "[[reply-to: @7]]\nYes",
+      ),
+    );
+    await waitFor(() => expect(lit()).toEqual(["Yes"]));
+    // Again is the same answer, and another takes its place.
+    fireEvent.click(answer("Yes"));
+    fireEvent.click(answer("No"));
+    await waitFor(() => expect(lit()).toEqual(["No"]));
+    await waitFor(() => expect(postRoomMessage).toHaveBeenCalledTimes(2));
+    vi.mocked(postRoomMessage).mockImplementation(
+      () => Promise.resolve({}) as never,
+    );
+  });
+
+  it("lights none when it was answered in other words", async () => {
+    messages = [
+      say(7, "Keep the old one?\n[[answer: Yes]]\n[[answer: No]]"),
+      { ...say(8, "[[reply-to: @7]]\nYes"), agent: false },
+      { ...say(9, "[[reply-to: @7]]\nAsk me tomorrow"), agent: false },
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByRole("button", { name: "Yes" });
+    expect(lit()).toEqual([]);
+    // How the question starts, above each answer to it, without the lines of its buttons.
+    expect(
+      screen.getAllByTitle("Go to #7").map((quote) => quote.textContent),
+    ).toEqual(["judge Keep the old one?", "judge Keep the old one?"]);
+  });
+
+  it("is read in a tab somebody is looking at, and not in one behind", async () => {
+    vi.mocked(postRoomRead).mockClear();
+    rooms = [{ ...room(PLANNING, "Planning"), unread: 2 }];
+    messages = [say(7, "One"), say(8, "Two")];
+    const seen = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByText("Two");
+    expect(postRoomRead).not.toHaveBeenCalled();
+
+    seen.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(postRoomRead).toHaveBeenCalledWith(PLANNING, 8));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(postRoomRead).toHaveBeenCalledTimes(1);
+    seen.mockRestore();
+  });
+
+  it("says how much is unread in each room", async () => {
+    rooms = [{ ...room(PLANNING, "Planning"), unread: 3 }, room(DONE, "Quiet")];
+    mount(<Rooms location={at({ name: "rooms" })} onGo={vi.fn()} />);
+    const row = await screen.findByRole("button", { name: /Planning/ });
+    expect(row.textContent).toContain("3 unread");
+    expect(
+      screen.getByRole("button", { name: /Quiet/ }).textContent,
+    ).not.toContain("unread");
+  });
+
   it("reads a closed room and takes nothing more in it", async () => {
+    messages.push(say(9, "Keep it?\n[[answer: Yes]]\n[[answer: No]]"));
     mount(<Rooms location={at({ name: "room", id: DONE })} onGo={vi.fn()} />);
     expect(await screen.findByText(/This room is closed/)).toBeDefined();
+    const offered = screen.getByRole("button", { name: "Yes" });
+    expect((offered as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Invite agent" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Reply/ })).toBeNull();

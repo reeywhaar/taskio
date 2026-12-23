@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@app/components/Button";
 import { ColorDialog } from "@app/components/ColorDialog";
 import { ChevronDownIcon, DropperIcon } from "@app/components/icons/Icon";
-import { BRAND } from "@app/mark";
+import { BRAND, RED } from "@app/mark";
 
 /**
  * The colors anything here can wear, without opening the picker.
@@ -17,7 +17,7 @@ import { BRAND } from "@app/mark";
  */
 export const COLOURS = [
   BRAND,
-  "#dc2626",
+  RED,
   "#eab308",
   "#16a34a",
   "#0d9488",

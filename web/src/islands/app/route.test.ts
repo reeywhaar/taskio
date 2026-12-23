@@ -8,6 +8,7 @@ import {
   printAnd,
   printScope,
   title,
+  type Location,
 } from "@app/islands/app/route";
 
 /**
@@ -188,6 +189,17 @@ describe("title", () => {
         filters: { project: "", tags: [], view: "todo", q: "" },
       }),
     ).toBe("Settings :: taskio");
+  });
+
+  it("names the room before Rooms", () => {
+    const room: Location = {
+      route: { name: "room", id: "rm_01" },
+      filters: { project: "", tags: [], view: "todo", q: "" },
+    };
+    expect(title(room, { room: "Planning" })).toBe(
+      "Planning • Rooms :: taskio",
+    );
+    expect(title(room)).toBe("Rooms :: taskio");
   });
 });
 
