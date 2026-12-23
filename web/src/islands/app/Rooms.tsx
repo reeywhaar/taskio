@@ -474,6 +474,8 @@ function Agents({ room }: { room: string }) {
       {agents.map((agent) => (
         <li
           key={agent.id}
+          // Not a button, so it does not go in when pressed: only its cross does anything.
+          data-still
           className="raised flex h-7 max-w-full items-center rounded-full bg-bg text-xs text-muted"
         >
           {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
@@ -504,7 +506,7 @@ function Message({
   onTask: (id: string) => void;
 }) {
   return (
-    <li className="raised rounded-lg bg-bg px-3 py-2.5">
+    <li data-still className="raised rounded-lg bg-bg px-3 py-2.5">
       <p className="mb-1 flex items-baseline gap-2 text-xs">
         <span className="font-semibold text-fg">{message.author}</span>
         {message.agent ? <span className="text-faint">agent</span> : null}
