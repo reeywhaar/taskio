@@ -1064,6 +1064,10 @@ of it has to be taught a second protocol and `go.mod` keeps its three dependenci
 alternatives the task listed — refetch on focus, refetch on a timer — are a guess about when
 something happened, and this is the answer.
 
+**A page that is left lets go of it.** A browser can keep a page whole for the way back, its stream
+with it, and over plain HTTP it opens six connections to a site: six pages kept, and the next one
+never loads. Coming back opens the stream again, and that asks for whatever was missed.
+
 **The message carries nothing.** Not what changed, not whose. What changed is a question the
 caller already has endpoints for, and a payload here would be a second copy of the model to
 keep true.

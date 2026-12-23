@@ -18,7 +18,7 @@ export function useLive() {
   const client = useQueryClient();
 
   useEffect(() => {
-    const source = new EventSource("/api/events");
+    let source: EventSource | undefined;
     const refresh = () => {
       client.invalidateQueries({ queryKey: qk.tasks });
       client.invalidateQueries({ queryKey: qk.tags });
@@ -29,15 +29,33 @@ export function useLive() {
       client.invalidateQueries({ queryKey: qk.tokens });
     };
 
-    source.addEventListener("changed", refresh);
-    // A reconnection means the stream was down, and anything that happened while it was down
-    // was not delivered. Asking once on the way back is cheaper than tracking what was missed.
-    // A deploy restarts the server, so the way back is also when a new build turns up.
-    source.addEventListener("open", () => {
-      refresh();
-      void checkBuild();
-    });
+    const listen = () => {
+      source?.close();
+      source = new EventSource("/api/events");
+      source.addEventListener("changed", refresh);
+      // A reconnection means the stream was down, and anything that happened while it was down
+      // was not delivered. Asking once on the way back is cheaper than tracking what was missed.
+      // A deploy restarts the server, so the way back is also when a new build turns up.
+      source.addEventListener("open", () => {
+        refresh();
+        void checkBuild();
+      });
+    };
 
-    return () => source.close();
+    // A page that was left can be kept whole for the way back, its stream with it. A browser opens
+    // six connections to a site over plain HTTP, so six of those and the next page never loads.
+    const leave = () => source?.close();
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) listen();
+    };
+
+    listen();
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", back);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", back);
+      leave();
+    };
   }, [client]);
 }
