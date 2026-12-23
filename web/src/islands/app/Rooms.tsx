@@ -12,7 +12,7 @@ import {
   type RoomInvite,
 } from "@app/api/actions/rooms";
 import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
-import type { Room, RoomMessage, Token } from "@app/api/types";
+import type { Room, RoomMessage } from "@app/api/types";
 import { ago } from "@app/ago";
 import { copy } from "@app/clipboard";
 import { excerpt } from "@app/markdown";
@@ -29,6 +29,7 @@ import {
   CopyIcon,
   CrossIcon,
   MoreIcon,
+  PencilIcon,
   PlusIcon,
   ReplyIcon,
 } from "@app/components/icons/Icon";
@@ -278,6 +279,17 @@ function RoomView({
     },
   });
 
+  const askRemove = async () => {
+    const yes = await confirm({
+      title: `Delete ${room?.title}?`,
+      message:
+        "Everything said in it goes, and every agent invited loses its way in.",
+      confirm: "Delete",
+      danger: true,
+    });
+    if (yes) remove.mutate();
+  };
+
   // Not while the list is on its way: a room just made is not in the one from before it.
   const missing = rooms.isSuccess && !rooms.isFetching && !room;
 
@@ -340,9 +352,9 @@ function RoomView({
 
   return (
     <>
-      {/* One line, and the agents under it. Close, Rename and Delete are wanted once in a room's
-          life, and as buttons they were a row of a phone's screen for all of it, Delete a slip away
-          from Close.
+      {/* One line, and the agents under it. Rename, Close and Delete stand on it where it is wide
+          enough. On a phone they were a second row for things wanted once in a room's life, so
+          there they are in a menu.
 
           It stays on a phone, where the page scrolls as one: a room opens at its end, and what the
           agents are doing was a whole conversation above it. A band of its own below, as the
@@ -361,51 +373,76 @@ function RoomView({
           <h2 className="min-w-0 truncate text-lg font-semibold">
             {room?.title ?? " "}
           </h2>
+          {room ? (
+            <button
+              type="button"
+              aria-label="Rename"
+              title="Rename"
+              onClick={() => setRenaming(true)}
+              className="shrink-0 rounded-md p-1 text-faint hover:text-fg max-md:hidden"
+            >
+              <PencilIcon />
+            </button>
+          ) : null}
           {closed ? (
             <span className="shrink-0 text-sm text-muted">closed</span>
           ) : null}
           <span className="flex-1" />
           {room ? (
-            <Menu name="More" label={<MoreIcon className="size-4" />}>
-              {(close) => (
-                <>
-                  <MenuItem
-                    onClick={() => {
-                      close();
-                      setRenaming(true);
-                    }}
-                  >
-                    Rename
-                  </MenuItem>
-                  <MenuItem
-                    disabled={status.isPending}
-                    onClick={() => {
-                      close();
-                      status.mutate(closed ? "active" : "closed");
-                    }}
-                  >
-                    {closed ? "Reopen" : "Close"}
-                  </MenuItem>
-                  <MenuItem
-                    danger
-                    disabled={remove.isPending}
-                    onClick={async () => {
-                      close();
-                      const yes = await confirm({
-                        title: `Delete ${room.title}?`,
-                        message:
-                          "Everything said in it goes, and every agent invited loses its way in.",
-                        confirm: "Delete",
-                        danger: true,
-                      });
-                      if (yes) remove.mutate();
-                    }}
-                  >
-                    Delete…
-                  </MenuItem>
-                </>
-              )}
-            </Menu>
+            <>
+              <div className="md:hidden">
+                <Menu name="More" label={<MoreIcon className="size-4" />}>
+                  {(close) => (
+                    <>
+                      <MenuItem
+                        onClick={() => {
+                          close();
+                          setRenaming(true);
+                        }}
+                      >
+                        Rename
+                      </MenuItem>
+                      <MenuItem
+                        disabled={status.isPending}
+                        onClick={() => {
+                          close();
+                          status.mutate(closed ? "active" : "closed");
+                        }}
+                      >
+                        {closed ? "Reopen" : "Close"}
+                      </MenuItem>
+                      <MenuItem
+                        danger
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          close();
+                          void askRemove();
+                        }}
+                      >
+                        Delete…
+                      </MenuItem>
+                    </>
+                  )}
+                </Menu>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 max-md:hidden">
+                <Button
+                  size="compact"
+                  disabled={status.isPending}
+                  onClick={() => status.mutate(closed ? "active" : "closed")}
+                >
+                  {closed ? "Reopen" : "Close"}
+                </Button>
+                <Button
+                  size="compact"
+                  variant="danger"
+                  disabled={remove.isPending}
+                  onClick={() => void askRemove()}
+                >
+                  Delete…
+                </Button>
+              </div>
+            </>
           ) : null}
         </div>
         {room && !closed ? (
@@ -485,10 +522,14 @@ function RoomView({
   );
 }
 
-/** When an agent was last heard from. One following the room asks at least every half minute, so
- *  "just now" is one that is listening. */
-const seen = (token: Token) =>
-  token.last_used_at ? ago(token.last_used_at) : "not joined yet";
+/** How long ago, in as few characters as say it: a pill has a line for everything on it. */
+function brief(at: number): string {
+  const mins = Math.max(0, Math.floor((Date.now() / 1000 - at) / 60));
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+  if (mins < 24 * 60) return `${Math.floor(mins / 60)}h`;
+  return `${Math.floor(mins / (24 * 60))}d`;
+}
 
 /**
  * Who has been let in, each with a way to let them go.
@@ -508,9 +549,12 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
     mutationFn: deleteTokensById,
     onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
   });
-  const agents = (tokens.data?.tokens ?? []).filter(
-    (token) => token.room === room && !token.revoked_at,
-  );
+  // In the order they were let in, so one more goes at the end and moves nobody.
+  const agents = (tokens.data?.tokens ?? [])
+    .filter((token) => token.room === room && !token.revoked_at)
+    // In place, on the array filter just made: toReversed is newer than what this is built for.
+    // eslint-disable-next-line unicorn/no-array-reverse
+    .reverse();
   return (
     // One line on a phone however many there are, to be pushed sideways: it stays on screen, and a
     // second and third line of it would too. Padded, or the edge they scroll under cuts off what a
@@ -524,8 +568,15 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
           key={agent.id}
           // Not a button, so it does not go in when pressed: only its cross does anything.
           data-still
-          title={agent.status ? `Last heard from ${seen(agent)}` : undefined}
-          className="raised flex h-7 max-w-full shrink-0 items-center rounded-full bg-bg text-xs whitespace-nowrap text-muted"
+          title={
+            agent.last_used_at
+              ? `${agent.status ? `${agent.status}\n` : ""}Last heard from ${ago(agent.last_used_at)}`
+              : undefined
+          }
+          // One width, whatever it says: as wide as its words, every change to one of them moved
+          // all those after it. Wider where there is room, so that most are read whole, and two
+          // with Invite after them still make one line.
+          className="raised flex h-7 w-56 lg:w-70 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted"
         >
           {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
               it is let back in with a new invitation. */}
@@ -539,21 +590,23 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
           >
             <CrossIcon className="size-3.5" />
           </button>
-          <span className="pl-1 text-fg">{agent.label}</span>
+          <span className="max-w-24 shrink-0 truncate text-fg">
+            {agent.label}
+          </span>
           {/* What it is doing says more than that it is there, and since when says whether to
-              believe it. */}
-          {agent.status && agent.status_at ? (
-            <>
-              <span className="max-w-44 min-w-0 truncate pl-1.5 md:max-w-80">
-                {agent.status}
-              </span>
-              <span className="pr-2.5 pl-1.5 text-faint">
-                {ago(agent.status_at).replace(/ ago$/, "")}
-              </span>
-            </>
-          ) : (
-            <span className="pr-2.5 pl-1.5">{seen(agent)}</span>
-          )}
+              believe it. With nothing said, when it was last heard from. */}
+          <span className="min-w-0 flex-1 truncate">
+            {agent.last_used_at ? agent.status : "not joined yet"}
+          </span>
+          {agent.last_used_at ? (
+            <span className="shrink-0 text-faint tabular-nums">
+              {brief(
+                agent.status && agent.status_at
+                  ? agent.status_at
+                  : agent.last_used_at,
+              )}
+            </span>
+          ) : null}
         </li>
       ))}
       {/* At the end of what it adds to, drawn as the New tag pill is. */}
@@ -666,7 +719,11 @@ function Message({
         ) : null}
       </div>
       {to === undefined ? null : <Answered id={to} message={find(to)} />}
-      <Preview source={text} onMention={(id) => onTask(id)} />
+      {/* Nothing, for an answer with no words to it: what a task says there is that it has no
+          description. */}
+      {text.trim() ? (
+        <Preview source={text} onMention={(id) => onTask(id)} />
+      ) : null}
     </li>
   );
 }

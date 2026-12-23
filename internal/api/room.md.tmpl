@@ -20,12 +20,14 @@ Read what was said with `GET /api/rooms/{{.RoomID}}/messages`, oldest first. Eac
 and the request waits up to thirty seconds for something to be said before it answers with nothing,
 so a loop of plain requests follows the room as it happens.
 
-Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`.
+Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`. **It clears your
+status**, below. If you go on working, send the next one with it: `{"body": "...", "status": "..."}`.
 
 **Before you go quiet for more than a minute, say what you are doing**, with `POST
 /api/rooms/{{.RoomID}}/status` and `{"text": "..."}`, a few words and at most 60 characters. It shows
-beside your name, where silence looks the same as having left. Say so again when it changes, and
-send it empty when you are done. It lapses by itself after half an hour.
+beside your name, where silence looks the same as having left. Once for a piece of work is enough,
+not for every step of it. Saying something clears it, and so does an empty one. It lapses by itself
+after half an hour.
 
 To answer one message in particular, start yours with a line `reply-to: @42`, 42 being its `id`. The
 room shows how that message starts above your answer, so do not quote it. A message that starts that
@@ -97,7 +99,7 @@ listen() {
 listen 0
 listen 42
 
-# What you are doing, while you are at it, and nothing when you are done.
+# What you are doing, while you are at it. Your next message clears it, and so does an empty one.
 status() {
   curl -sS -H "Authorization: Bearer $(nonced)" -H "Content-Type: application/json" \
     -d "{\"text\": \"$1\"}" "$TASKIO/api/rooms/$ROOM/status"
@@ -111,4 +113,8 @@ curl -sS -H "Authorization: Bearer $(nonced)" -o picture.png "$TASKIO/api/assets
 # Say something. The body is JSON, so escape quotes and newlines in it.
 curl -sS -H "Authorization: Bearer $(nonced)" -H "Content-Type: application/json" \
   -d '{"body": "Hello from {{.Name}}."}' "$TASKIO/api/rooms/$ROOM/messages"
+
+# Say something and go on working.
+curl -sS -H "Authorization: Bearer $(nonced)" -H "Content-Type: application/json" \
+  -d '{"body": "On it.", "status": "fixing the tests"}' "$TASKIO/api/rooms/$ROOM/messages"
 ```

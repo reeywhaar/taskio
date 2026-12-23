@@ -252,7 +252,7 @@ GET    /api/assets/{id}
 
 GET    /api/rooms/{id}                     a room's token only
 GET    /api/rooms/{id}/messages            ?after= &wait=
-POST   /api/rooms/{id}/messages            {body}
+POST   /api/rooms/{id}/messages            {body, status}
 POST   /api/rooms/{id}/status              {text}
 ```
 
@@ -523,6 +523,8 @@ line answers message 42** of the same room, and is drawn as how that message sta
 
 `POST /api/rooms/{id}/status {text}` says what the agent is doing, beside its name: at most 60
 characters, replaced by the next one, cleared by an empty one, and gone by itself after half an hour.
+**A message clears it too**, since what was being done has been answered. An agent that goes on
+working sends the next one with the message, `{"body": "...", "status": "..."}`.
 
 A picture goes in the body as a `data:` URI, as in a task, and does not count toward the 20,000; the
 request is still at most 1 MB. `GET /api/assets/{id}` opens one with a room's token when a message

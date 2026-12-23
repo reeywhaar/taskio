@@ -249,12 +249,19 @@ func (s *Store) RoomActive(ctx context.Context, id string) (bool, error) {
 // PostRoomMessage says something in a room. tokenID is the invitation's token an agent says it
 // with, or empty for the account. A closed room takes nothing more.
 //
+// doing is the agent's status from here on. Empty clears the one it had: it has said what came of
+// it, and a pill still showing it reads as busy.
+//
 // Pictures come as a description's do, by address or inline as bytes. What a message shows is what
 // everybody in the room may open, so naming a picture does not show it: the account shows whatever
 // of its own it names, and an agent only what it sent as bytes or what the room was shown already.
 // Otherwise an agent that came by the address of a picture on a task would open it to itself by
 // writing it down.
-func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author, tokenID, body string) (*RoomMessage, error) {
+func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author, tokenID, body, doing string) (*RoomMessage, error) {
+	doing, err := statusText(doing)
+	if err != nil {
+		return nil, err
+	}
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return nil, Invalid("A message needs something in it.")
@@ -313,6 +320,11 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 			return nil, fmt.Errorf("post message: %w", err)
 		}
 	}
+	if tokenID != "" {
+		if err := setStatus(ctx, tx, principalID, tokenID, doing, s.Now()); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("post message: %w", err)
 	}
@@ -324,20 +336,38 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 // SetStatus says what an agent in a room is doing, or that it is doing nothing in particular when
 // text is empty. The room's readers are told; nothing is kept of what it said before.
 func (s *Store) SetStatus(ctx context.Context, principalID, tokenID, text string) error {
+	text, err := statusText(text)
+	if err != nil {
+		return err
+	}
+	if err := setStatus(ctx, s.writer, principalID, tokenID, text, s.Now()); err != nil {
+		return err
+	}
+	s.notify(principalID)
+	return nil
+}
+
+// statusText is a status as it is kept: one line, short enough for a pill.
+func statusText(text string) (string, error) {
 	text = strings.Join(strings.Fields(text), " ")
 	if len([]rune(text)) > StatusMax {
-		return Invalid("A status is at most %d characters: a few words on what you are doing.", StatusMax)
+		return "", Invalid("A status is at most %d characters: a few words on what you are doing.", StatusMax)
 	}
+	return text, nil
+}
+
+func setStatus(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, principalID, tokenID, text string, now time.Time) error {
 	var at any
 	if text != "" {
-		at = unix(s.Now())
+		at = unix(now)
 	}
-	if _, err := s.writer.ExecContext(ctx,
+	if _, err := db.ExecContext(ctx,
 		`UPDATE tokens SET status = ?, status_at = ? WHERE principal_id = ? AND id = ? AND room_id IS NOT NULL`,
 		text, at, principalID, tokenID); err != nil {
 		return fmt.Errorf("set status: %w", err)
 	}
-	s.notify(principalID)
 	return nil
 }
 

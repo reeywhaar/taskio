@@ -311,6 +311,30 @@ func TestAnAgentSaysWhatItIsDoing(t *testing.T) {
 	if got := status(); got != "" {
 		t.Errorf("cleared = %q", got)
 	}
+
+	// An answer says that what was being done is, unless it says what comes next.
+	say := "/api/rooms/" + room + "/messages"
+	a.do("POST", path, `{"text":"looking"}`)
+	if r := a.do("POST", say, `{"body":"Got both.","status":"building"}`); r.StatusCode != http.StatusCreated {
+		t.Fatalf("a message with a status = %s", r.Status)
+	}
+	if got := status(); got != "building" {
+		t.Errorf("after a message with the next one = %q", got)
+	}
+	if r := a.do("POST", say, `{"body":"Too much","status":"`+strings.Repeat("x", 61)+`"}`); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("a message with a long one = %s, want 400", r.Status)
+	}
+	if r := c.do("POST", say, `{"body":"Hello","status":"mine"}`); r.StatusCode != http.StatusForbidden {
+		t.Errorf("the account's with a message = %s, want 403", r.Status)
+	}
+	c.do("POST", say, `{"body":"Hello"}`)
+	if got := status(); got != "building" {
+		t.Errorf("after somebody else's message = %q, want it as it was", got)
+	}
+	a.do("POST", say, `{"body":"Done."}`)
+	if got := status(); got != "" {
+		t.Errorf("after an answer = %q, want cleared", got)
+	}
 	if st.Changes() != before {
 		t.Error("a status is a change a backup is sent for")
 	}

@@ -23,7 +23,7 @@ func TestRoomsAreNotAChangeABackupIsSentFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Hello"); err != nil {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Hello", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder"); err != nil {
@@ -47,11 +47,11 @@ func TestTalkingInARoom(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	first, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "One")
+	first, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "One", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "builder", "k_x", "Two"); err != nil {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "builder", "k_x", "Two", ""); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := st.RoomMessages(ctx, p.ID, r.ID, 0, 100)
@@ -62,13 +62,13 @@ func TestTalkingInARoom(t *testing.T) {
 	if len(rest) != 1 || rest[0].Body != "Two" {
 		t.Fatalf("after the first = %+v", rest)
 	}
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "   "); !errors.Is(err, ErrInvalid) {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "   ", ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("an empty message = %v, want invalid", err)
 	}
 
 	closed := true
 	st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Closed: &closed})
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Three"); !errors.Is(err, ErrGone) {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Three", ""); !errors.Is(err, ErrGone) {
 		t.Errorf("saying something in a closed room = %v, want gone", err)
 	}
 	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "late"); !errors.Is(err, ErrGone) {
@@ -76,7 +76,7 @@ func TestTalkingInARoom(t *testing.T) {
 	}
 	open := false
 	st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Closed: &open})
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Three"); err != nil {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Three", ""); err != nil {
 		t.Errorf("saying something once it is open again = %v", err)
 	}
 
@@ -92,9 +92,9 @@ func TestRoomTalkIsKeptAWeek(t *testing.T) {
 	st, p, _, at := accessFixture(t)
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Old")
+	st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Old", "")
 	at(24 * time.Hour)
-	st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Newer")
+	st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Newer", "")
 	done, _ := st.CreateRoom(ctx, p.ID, "Done with")
 	closed := true
 	st.UpdateRoom(ctx, p.ID, done.ID, RoomChange{Closed: &closed})
@@ -281,7 +281,7 @@ func TestNamingAPictureDoesNotShowIt(t *testing.T) {
 	}
 	say := func(room, token, body string) *RoomMessage {
 		t.Helper()
-		m, err := st.PostRoomMessage(ctx, p.ID, room, "x", token, body)
+		m, err := st.PostRoomMessage(ctx, p.ID, room, "x", token, body, "")
 		if err != nil {
 			t.Fatal(err)
 		}

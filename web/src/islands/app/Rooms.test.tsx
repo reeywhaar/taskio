@@ -179,10 +179,10 @@ describe("Rooms", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent.trim()),
     ).toEqual([
-      "builderjust now",
-      "judge5 mins ago",
-      "taskiofixing the tests4 mins",
       "latenot joined yet",
+      "taskiofixing the tests4m",
+      "judge5m",
+      "buildernow",
       "Invite agent",
     ]);
 
@@ -195,8 +195,16 @@ describe("Rooms", () => {
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
+    // On a phone, from the menu: the same three as stand on the line of a wide window.
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Rename", "Close", "Delete…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     const title = screen.getByLabelText("Title") as HTMLInputElement;
     expect(title.value).toBe("Planning");
     fireEvent.change(title, { target: { value: "Planning, spring" } });
@@ -209,7 +217,7 @@ describe("Rooms", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("shows a picture beside the words, and sends it after them once it is up", async () => {
+  it("puts a picture in the text, as a task does, and sends it once it is up", async () => {
     const shot = upload();
     vi.mocked(postRoomMessage).mockClear();
     mount(
@@ -218,14 +226,9 @@ describe("Rooms", () => {
     const box = (await screen.findByRole("textbox", {
       name: "Message",
     })) as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: "reply-to: @2\nLike this" } });
     paste(box, "shot.png");
-    expect(
-      await screen.findByRole("button", { name: "Remove shot.png" }),
-    ).toBeDefined();
-    // Nothing of it among the words.
-    expect(box.value).toBe("reply-to: @2\nLike this");
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(box.value).toContain("uploading-"));
+    pressSend();
     await new Promise((r) => setTimeout(r, 20));
     expect(postRoomMessage).not.toHaveBeenCalled();
 
@@ -233,43 +236,27 @@ describe("Rooms", () => {
     await waitFor(() =>
       expect(postRoomMessage).toHaveBeenCalledWith(
         PLANNING,
-        "reply-to: @2\nLike this\n\n![shot.png](/api/assets/a_1)",
+        "![shot.png](/api/assets/a_1)",
       ),
     );
     await waitFor(() => expect(box.value).toBe(""));
-    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 
-  it("sends a picture alone, drops one taken off, and nothing when one fails", async () => {
-    upload().land({ url: "/api/assets/a_1", image: true });
+  it("sends nothing when the picture was all there was and it failed", async () => {
+    const shot = upload();
     vi.mocked(postRoomMessage).mockClear();
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
     const box = await screen.findByRole("textbox", { name: "Message" });
-    paste(box, "one.png");
-    const two = upload();
-    paste(box, "two.png");
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Remove two.png" }),
-    );
-    two.land({ url: "/api/assets/a_2", image: true });
-    pressSend();
+    paste(box, "shot.png");
     await waitFor(() =>
-      expect(postRoomMessage).toHaveBeenCalledWith(
-        PLANNING,
-        "![one.png](/api/assets/a_1)",
-      ),
+      expect((box as HTMLTextAreaElement).value).toContain("uploading-"),
     );
-
-    const three = upload();
-    fireEvent.change(box, { target: { value: "See this" } });
-    paste(box, "three.png");
     pressSend();
-    three.fail(new Error("Out of storage."));
-    expect(await screen.findByText("Out of storage.")).toBeDefined();
-    expect(postRoomMessage).toHaveBeenCalledTimes(1);
-    expect((box as HTMLTextAreaElement).value).toBe("See this");
+    shot.fail(new Error("Out of storage."));
+    expect(await screen.findByText(/nothing left to send/)).toBeDefined();
+    expect(postRoomMessage).not.toHaveBeenCalled();
   });
 
   it("answers a message by its number, one at a time, keeping what is typed", async () => {
@@ -300,6 +287,7 @@ describe("Rooms", () => {
       say(3, "reply-to: @2\nLooking."),
       say(4, "reply-to: @3\nAnd?"),
       say(5, "reply-to: @99\nWhat was that?"),
+      say(6, "reply-to: @1"),
     ];
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
@@ -309,6 +297,9 @@ describe("Rooms", () => {
     // What that one answered is not part of what it says.
     expect(screen.getByTitle("Go to #3").textContent).toBe("judge Looking.");
     expect(screen.getByText("#99 is gone")).toBeDefined();
+    // An answer with no words says nothing of its own, and not that it lacks a description.
+    expect(screen.getByTitle("Go to #1")).toBeDefined();
+    expect(screen.queryByText(/No description/)).toBeNull();
     // The shortcode is drawn, and not shown as well.
     expect(screen.queryByText(/reply-to/)).toBeNull();
   });
@@ -321,6 +312,11 @@ describe("Rooms", () => {
     expect(screen.queryByRole("button", { name: /^Reply/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("menuitem", { name: "Reopen" })).toBeDefined();
+    vi.mocked(patchRoom).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    await waitFor(() =>
+      expect(patchRoom).toHaveBeenCalledWith(DONE, { status: "active" }),
+    );
   });
 
   it("invites an agent by name, and shows the link to paste", async () => {

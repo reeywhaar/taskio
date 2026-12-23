@@ -250,6 +250,8 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 
 type roomMessageRequest struct {
 	Body string `json:"body"`
+	// Status is what an agent goes on to do, and saying something without one clears what it had.
+	Status string `json:"status"`
 }
 
 // postRoomMessage says something in a room, as the account or as the agent whose invitation's
@@ -262,9 +264,12 @@ func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
 	author, tokenID := principalOf(r).Username, ""
 	if tok := tokenOf(r); tok != nil {
 		author, tokenID = tok.Label, tok.ID
+	} else if req.Status != "" {
+		refuse(w, http.StatusForbidden, CodeForbidden, "A status is an agent's.")
+		return
 	}
 	m, err := s.store.PostRoomMessage(r.Context(), principalOf(r).ID, r.PathValue("id"),
-		author, tokenID, req.Body)
+		author, tokenID, req.Body, req.Status)
 	if err != nil {
 		s.roomFail(w, r, err)
 		return
