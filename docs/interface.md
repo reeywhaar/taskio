@@ -610,8 +610,8 @@ Selection is on the left and finishing is on the right.
 
 They were the same control for a while, and the trouble is that selection mode then had two
 columns of boxes meaning different things — one of them "this task is done", the other "this
-task is picked" — a foot apart and identical. Splitting them by side means the left column
-appears only while selecting and the right one always does the same thing.
+task is picked" — a foot apart and identical. Split by side, the left is always the box and the right
+always the mark, which is not drawn while picking.
 
 ## A search that found nothing is usually a task
 
@@ -1025,11 +1025,11 @@ somebody is ticking is the wrong half, and the box is a small target to have to 
 itself stops the click reaching the card, or the row counts the tick twice and toggles back to
 where it started.
 
-The box stands at the right of the row, in the slot the done mark occupies the rest of the time,
-and both are the same size. Pressing Select then changes what is in that slot and moves nothing.
-Beside the id it was a column appearing on the left, which shoved every row's contents sideways
-at the moment somebody began picking — and the mark it now replaces had nothing to do while
-picking anyway, since a row being ticked is not a row being finished.
+The box is a column of its own at the left, before the id, there whether or not anything is
+picked. As a column that appeared when picking began it shoved every row's contents sideways, and
+for a while it stood in the done mark's slot at the right to avoid that. Always there, it moves
+nothing and needs no Select to bring it out. The done mark keeps its slot while picking and is not
+drawn, since a row being ticked is not a row being finished.
 
 ## What a field means lives behind a question mark
 
