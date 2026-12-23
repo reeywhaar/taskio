@@ -245,7 +245,7 @@ export function TagCloud({
             onClick={() => setAdding(true)}
             className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 py-1 text-xs text-muted hover:border-faint hover:text-fg"
           >
-            <PlusIcon /> New tag
+            <PlusIcon strokeWidth={3} /> New tag
           </button>
           <NewTagDialog
             open={adding}

@@ -130,7 +130,8 @@ export function BulkBar({
             onClick={onCancel}
             className="flex h-full items-center rounded-l-full pr-1 pl-2 hover:text-fg"
           >
-            <CrossIcon className="size-3.5" />
+            {/* Heavier, or at this size its lines are thinner than a dialog's cross. */}
+            <CrossIcon className="size-3.5" strokeWidth={3} />
           </button>
           <button
             type="button"

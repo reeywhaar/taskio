@@ -637,7 +637,8 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
             onClick={() => drop.mutate(agent.id)}
             className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg"
           >
-            <CrossIcon className="size-3.5" />
+            {/* Heavier, or at this size its lines are thinner than a dialog's cross. */}
+            <CrossIcon className="size-3.5" strokeWidth={3} />
           </button>
           <span className="max-w-24 shrink-0 truncate text-fg">
             {agent.label}
@@ -666,7 +667,7 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
           onClick={onInvite}
           className="inline-flex h-7 items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 text-xs whitespace-nowrap text-muted hover:border-faint hover:text-fg"
         >
-          <PlusIcon /> Invite agent
+          <PlusIcon strokeWidth={3} /> Invite agent
         </button>
       </li>
     </ul>
