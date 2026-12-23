@@ -37,6 +37,8 @@ type tokenBody struct {
 	// Status is what an agent in a room says it is doing, and StatusAt when it said so.
 	Status   string `json:"status"`
 	StatusAt *int64 `json:"status_at"`
+	// MutedAt is since when an agent in a room is muted. Null for one that is not.
+	MutedAt *int64 `json:"muted_at"`
 }
 
 // tokenRow is one project a token reaches, and what confines it there.
@@ -81,6 +83,7 @@ func renderToken(t *store.Token, projects map[string]*store.Project) tokenBody {
 		Room:        t.RoomID,
 		Status:      t.Status,
 		StatusAt:    unixPtr(t.StatusAt),
+		MutedAt:     unixPtr(t.MutedAt),
 	}
 }
 
@@ -197,6 +200,8 @@ type patchTokenRequest struct {
 	ExpiresAt *int64 `json:"expires_at"`
 	// IdleSeconds retires it after that long unused. 0 is never.
 	IdleSeconds *int64 `json:"idle_seconds"`
+	// Muted is for an agent in a room: it says nothing and is told nothing until it is false again.
+	Muted *bool `json:"muted"`
 }
 
 // patchToken changes what a token is called, what it reaches and when it stops working,
@@ -211,7 +216,7 @@ func (s *Server) patchToken(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	change := store.TokenChange{Label: req.Label}
+	change := store.TokenChange{Label: req.Label, Muted: req.Muted}
 	switch {
 	case req.Projects != nil:
 		rows, ok := s.rowsOf(w, r, *req.Projects)

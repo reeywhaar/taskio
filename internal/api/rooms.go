@@ -212,11 +212,16 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
+	muted := isMuted(tokenOf(r))
 	for {
-		list, err := s.store.RoomMessages(r.Context(), principal, room, after, roomReadMax)
-		if err != nil {
-			s.fail(w, r, err)
-			return
+		// A muted agent is answered as in a room where nobody speaks, so it goes on listening. It
+		// asks after the last message it was given, so once it is let speak it is given the rest.
+		var list []*store.RoomMessage
+		if !muted {
+			if list, err = s.store.RoomMessages(r.Context(), principal, room, after, roomReadMax); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 		if len(list) > 0 || wait == 0 {
 			out := make([]roomMessageBody, 0, len(list))
@@ -226,6 +231,9 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 				texts = append(texts, m.Body)
 			}
 			body := map[string]any{"messages": out}
+			if muted {
+				body["muted"] = true
+			}
 			// For drawing, which a browser does. Not for an agent: a message can name a picture the
 			// room was never shown, and its size would be something said about it.
 			if tokenOf(r) == nil {
@@ -253,20 +261,34 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 		// Let in half a minute ago is not let in now: revoking and closing are changes, so they
 		// wake this, and what is said after either is not this agent's to hear.
 		if tok := tokenOf(r); tok != nil {
-			live, err := s.store.TokenLive(r.Context(), principal, tok.ID)
+			now, err := s.store.TokenNow(r.Context(), principal, tok.ID)
 			if err != nil {
 				s.fail(w, r, err)
 				return
 			}
-			if !live {
+			if now == nil {
 				refuse(w, http.StatusUnauthorized, CodeUnauthenticated, "That token is not one this accepts.")
 				return
 			}
+			muted = isMuted(now)
 			if !s.roomOpen(w, r, tok, true) {
 				return
 			}
 		}
 	}
+}
+
+func isMuted(tok *store.Token) bool { return tok != nil && tok.MutedAt != nil }
+
+// mayTalk reports whether an agent may say something, and answers the request when it is muted. Not
+// a refusal a ban counts: its token is a good one, and it is to go on asking.
+func (s *Server) mayTalk(w http.ResponseWriter, tok *store.Token) bool {
+	if isMuted(tok) {
+		refuse(w, http.StatusForbidden, CodeMuted,
+			"You are muted in this room for now, and that was not said. Go on listening: when it ends you are given what you missed.")
+		return false
+	}
+	return true
 }
 
 type roomMessageRequest struct {
@@ -284,6 +306,9 @@ func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	author, tokenID := principalOf(r).Username, ""
 	if tok := tokenOf(r); tok != nil {
+		if !s.mayTalk(w, tok) {
+			return
+		}
 		author, tokenID = tok.Label, tok.ID
 	} else if req.Status != "" {
 		refuse(w, http.StatusForbidden, CodeForbidden, "A status is an agent's.")
@@ -308,6 +333,9 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 	tok := tokenOf(r)
 	if tok == nil {
 		refuse(w, http.StatusForbidden, CodeForbidden, "A status is an agent's.")
+		return
+	}
+	if !s.mayTalk(w, tok) {
 		return
 	}
 	var req statusRequest

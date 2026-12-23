@@ -153,6 +153,8 @@ export type Token = {
   /** What an agent in a room says it is doing, and when it said so. */
   status?: string;
   status_at?: number | null;
+  /** Since when an agent in a room is muted: it says nothing and is told nothing. */
+  muted_at?: number | null;
 };
 
 export type Asset = {

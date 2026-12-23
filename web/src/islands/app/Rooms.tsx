@@ -13,7 +13,11 @@ import {
   postRoomRead,
   type RoomInvite,
 } from "@app/api/actions/rooms";
-import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
+import {
+  deleteTokensById,
+  getTokens,
+  patchTokensById,
+} from "@app/api/actions/tokens";
 import type { Room, RoomMessage, Token } from "@app/api/types";
 import { ago } from "@app/ago";
 import { readAnswers } from "@app/answers";
@@ -35,6 +39,8 @@ import {
   PencilIcon,
   PlusIcon,
   ReplyIcon,
+  MutedIcon,
+  SpeakerIcon,
 } from "@app/components/icons/Icon";
 import type { EditorHandle } from "@app/islands/app/Editor";
 import { Preview } from "@app/islands/app/Preview";
@@ -710,6 +716,8 @@ function unanswered(agent: Token, messages: RoomMessage[]) {
 
 /** What an agent is doing, and since when: in words, and as a time to set beside them. */
 function doing(agent: Token, messages: RoomMessage[]): [string, number?] {
+  // Over everything else: whatever it is doing, nothing of it is said here until it may speak.
+  if (agent.muted_at) return ["muted", agent.muted_at];
   if (!agent.last_used_at) return ["not joined yet"];
   const poked = unanswered(agent, messages);
   // Over a status from before it, which says nothing about whether it is here now.
@@ -774,6 +782,11 @@ function Agents({
     mutationFn: deleteTokensById,
     onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
   });
+  const mute = useMutation({
+    mutationFn: (agent: Token) =>
+      patchTokensById(agent.id, { muted: !agent.muted_at }),
+    onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
+  });
   const ask = useMutation({
     mutationFn: (name: string) => postRoomMessage(room, poke(name)),
     onSuccess: () => {
@@ -802,7 +815,7 @@ function Agents({
             // One width, whatever it says: as wide as its words, every change to one of them moved
             // all those after it. A card is as tall whatever it says, for the same reason: its name,
             // and two lines of what it is doing. Its corners are every card's, and not a pill's.
-            className="raised flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted card:grid card:h-auto card:w-full card:grid-cols-[minmax(0,auto)_1fr_auto_auto] card:gap-y-0.5 card:rounded-lg card:[corner-shape:squircle]! card:py-2 card:pr-2 card:pl-3"
+            className="raised flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted card:grid card:h-auto card:w-full card:grid-cols-[minmax(0,auto)_1fr_auto_auto_auto] card:gap-y-0.5 card:rounded-lg card:[corner-shape:squircle]! card:py-2 card:pr-2 card:pl-3"
           >
             {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
               it is let back in with a new invitation. */}
@@ -812,7 +825,7 @@ function Agents({
               title="Drop"
               disabled={drop.isPending}
               onClick={() => drop.mutate(agent.id)}
-              className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg card:col-start-4 card:row-start-1 card:h-auto card:rounded-md card:p-1"
+              className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg card:col-start-5 card:row-start-1 card:h-auto card:rounded-md card:p-1"
             >
               {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
               <CrossIcon className="size-3.5" strokeWidth={2.5} />
@@ -820,7 +833,7 @@ function Agents({
             <span className="max-w-24 shrink-0 truncate text-fg card:col-start-1 card:row-start-1 card:max-w-none card:text-sm">
               {agent.label}
             </span>
-            <span className="min-w-0 flex-1 truncate card:col-span-4 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal">
+            <span className="min-w-0 flex-1 truncate card:col-span-5 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal">
               {words}
             </span>
             {since ? (
@@ -843,6 +856,28 @@ function Agents({
                 poke
               </button>
             ) : null}
+            {/* Beside Drop in a card, and away from it at the other end of a pill. As dim as poke:
+                it is wanted seldom, and is on every one of them. */}
+            <button
+              type="button"
+              aria-label={`${agent.muted_at ? "Unmute" : "Mute"} ${agent.label}`}
+              title={
+                agent.muted_at
+                  ? "Let it speak, and give it what it missed"
+                  : "Mute: it says nothing and is told nothing until you let it"
+              }
+              disabled={mute.isPending}
+              onClick={() => mute.mutate(agent)}
+              className={`-mr-2.5 flex h-full shrink-0 items-center rounded-r-full pr-2.5 pl-1 hover:text-fg hover:opacity-100 disabled:opacity-50 card:col-start-4 card:row-start-1 card:mr-0 card:h-auto card:rounded-md card:p-1 ${
+                agent.muted_at ? "" : "text-faint opacity-70"
+              }`}
+            >
+              {agent.muted_at ? (
+                <MutedIcon className="size-3.5" />
+              ) : (
+                <SpeakerIcon className="size-3.5" />
+              )}
+            </button>
           </li>
         );
       })}

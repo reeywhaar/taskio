@@ -10,7 +10,7 @@ import {
   postRoomRead,
 } from "@app/api/actions/rooms";
 import { postAssets } from "@app/api/actions/assets";
-import { deleteTokensById } from "@app/api/actions/tokens";
+import { deleteTokensById, patchTokensById } from "@app/api/actions/tokens";
 import type { Room, RoomMessage, Token } from "@app/api/types";
 import { Rooms } from "@app/islands/app/Rooms";
 import type { Location } from "@app/islands/app/route";
@@ -27,6 +27,7 @@ vi.mock("@app/api/actions/assets", () => ({ postAssets: vi.fn() }));
 vi.mock("@app/api/actions/tokens", () => ({
   getTokens: () => Promise.resolve({ tokens }),
   deleteTokensById: vi.fn(() => Promise.resolve()),
+  patchTokensById: vi.fn(() => Promise.resolve({})),
 }));
 
 vi.mock("@app/api/actions/rooms", () => ({
@@ -550,6 +551,38 @@ describe("Rooms", () => {
       document.querySelector('[data-message="7"]')?.classList.contains("flash"),
     ).toBe(true);
     expect(screen.queryByRole("button", { name: "@99" })).toBeNull();
+  });
+
+  it("mutes an agent and lets it speak again, and does not poke one that is muted", async () => {
+    const agent = (label: string, muted_at: number | null) =>
+      ({
+        id: label,
+        label,
+        room: PLANNING,
+        revoked_at: null,
+        last_used_at: Date.now() / 1000 - 600,
+        status: "painting",
+        status_at: Date.now() / 1000 - 60,
+        muted_at,
+      }) as Token;
+    tokens = [agent("judge", null), agent("late", Date.now() / 1000 - 300)];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Mute judge" }));
+    await waitFor(() =>
+      expect(patchTokensById).toHaveBeenLastCalledWith("judge", {
+        muted: true,
+      }),
+    );
+    expect(screen.getByText("muted")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Poke late" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Unmute late" }));
+    await waitFor(() =>
+      expect(patchTokensById).toHaveBeenLastCalledWith("late", {
+        muted: false,
+      }),
+    );
   });
 
   it("opens the agents from the menu, and an invitation over them", async () => {

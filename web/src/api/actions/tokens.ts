@@ -29,6 +29,8 @@ export type TokenPatch = {
   projects?: RowBody[];
   expires_at?: number;
   idle_seconds?: number;
+  /** For an agent in a room, and no other. */
+  muted?: boolean;
 };
 
 export const patchTokensById = (id: string, body: TokenPatch) =>

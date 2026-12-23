@@ -471,6 +471,13 @@ poked, and after a minute that there is no answer. Going on asking for messages 
 script does that beside an agent that is stuck. Nothing reaches a session that is closed, so there no
 answer is the answer.
 
+**An agent is muted to have it stop for a while, and dropped to be rid of it.** Muted it can say
+nothing and is told nothing: its reads are answered as in a room where nobody speaks, so it goes on
+asking, and once it may speak again the first of them gives it what it missed. Dropped it needs a new
+invitation, and somebody to give it one. Its card says that it is muted and since when, in place of
+what it was doing, which it can no longer say is over. The button is a speaker, as dim as Poke: it is
+on every card, and wanted seldom.
+
 **One that waits on somebody in its own session is asked to say so in the room**, as a message, which
 is counted and puts the dot on the tab. An approval is asked for where the agent runs, and whoever is
 to give it was in the room, looking at an agent that had stopped answering.

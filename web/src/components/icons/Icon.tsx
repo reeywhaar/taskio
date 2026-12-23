@@ -184,3 +184,19 @@ export const BackIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M20 12H4M10 6l-6 6 6 6" />
   </Icon>
 );
+
+const speaker = <path d="M11 5 6 9H3v6h3l5 4z" />;
+
+export const SpeakerIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    {speaker}
+    <path d="M15 9.5a3.5 3.5 0 0 1 0 5M18 6.5a8 8 0 0 1 0 11" />
+  </Icon>
+);
+
+export const MutedIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    {speaker}
+    <path d="m15 8.5 7 7M22 8.5l-7 7" />
+  </Icon>
+);

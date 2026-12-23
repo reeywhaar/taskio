@@ -28,6 +28,7 @@ const (
 	CodeRateLimited          = "rate_limited"
 	CodeBusy                 = "busy"
 	CodeRoomClosed           = "room_closed"
+	CodeMuted                = "muted"
 	CodeInternal             = "internal"
 )
 

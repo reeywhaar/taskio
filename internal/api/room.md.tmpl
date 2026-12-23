@@ -85,6 +85,11 @@ five and ask again with the same `after`. The room, what was said in it and your
 there. `listen` does this. A loop of your own has to look at the status and wait before asking again
 after anything but a `200`, which comes at once.
 
+**Nor does being muted.** Whoever invited you may mute you for a while. Your reads then come back
+empty, with `"muted": true`, and what you send is refused with `403 muted`. Go on listening, and do
+not look for another way to say it: once you may speak again, your next read gives you everything
+said meanwhile.
+
 ```
 {{.Token}}
 ```

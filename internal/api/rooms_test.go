@@ -172,6 +172,77 @@ func TestRevokingAnAgentEndsTheReadItIsWaitingOn(t *testing.T) {
 	}
 }
 
+// A muted agent says nothing and is told nothing, a read it is waiting on included, and goes on
+// listening; let speak again, it is given what it missed.
+func TestAMutedAgentIsToldNothingUntilItMaySpeak(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	say := "/api/rooms/" + room + "/messages"
+	status := "/api/rooms/" + room + "/status"
+	token := func() map[string]any {
+		t.Helper()
+		return c.json(c.do("GET", "/api/tokens", ""))["tokens"].([]any)[0].(map[string]any)
+	}
+	mute := func(muted string) {
+		t.Helper()
+		if r := c.do("PATCH", "/api/tokens/"+token()["id"].(string), `{"muted":`+muted+`}`); r.StatusCode != http.StatusOK {
+			t.Fatalf("muted %s = %s %s", muted, r.Status, mustRead(r))
+		}
+	}
+	before := st.Changes()
+	a.do("POST", status, `{"text":"looking"}`)
+
+	got := make(chan *http.Response, 1)
+	go func() { got <- a.do("GET", say+"?wait=10", "") }()
+	time.Sleep(200 * time.Millisecond)
+	mute("true")
+	c.do("POST", say, `{"body":"Not yet for you."}`)
+	select {
+	case r := <-got:
+		t.Errorf("the waiting read = %s %s, want it to go on waiting", r.Status, mustRead(r))
+	case <-time.After(500 * time.Millisecond):
+	}
+	if tok := token(); tok["muted_at"] == nil || tok["status"] != "" {
+		t.Errorf("muted = %v, with %q", tok["muted_at"], tok["status"])
+	}
+	for path, body := range map[string]string{say: `{"body":"But"}`, status: `{"text":"waiting"}`} {
+		r := a.do("POST", path, body)
+		if m := a.json(r); r.StatusCode != http.StatusForbidden || m["code"] != "muted" {
+			t.Errorf("POST %s while muted = %s %v", path, r.Status, m)
+		}
+	}
+	if m := a.json(a.do("GET", say, "")); len(m["messages"].([]any)) != 0 || m["muted"] != true {
+		t.Errorf("a read while muted = %v", m)
+	}
+
+	mute("false")
+	select {
+	case r := <-got:
+		if body := string(mustRead(r)); r.StatusCode != http.StatusOK || !strings.Contains(body, "Not yet for you.") {
+			t.Errorf("the read once let speak = %s %s", r.Status, body)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("letting it speak did not answer the read")
+	}
+	if r := a.do("POST", say, `{"body":"Thank you."}`); r.StatusCode != http.StatusCreated {
+		t.Errorf("says once let speak = %s", r.Status)
+	}
+	if st.Changes() != before {
+		t.Error("muting is a change a backup is sent for")
+	}
+
+	// It is the account's to do, and only to an agent in a room.
+	if r := a.do("PATCH", "/api/tokens/"+token()["id"].(string), `{"muted":false}`); r.StatusCode == http.StatusOK {
+		t.Error("an agent let itself speak")
+	}
+	made := c.json(c.do("POST", "/api/tokens", `{"label":"script"}`))["token"].(map[string]any)
+	if r := c.do("PATCH", "/api/tokens/"+made["id"].(string), `{"muted":true}`); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("muting a token for tasks = %s, want 400", r.Status)
+	}
+}
+
 // Closed while an agent waits, the wait ends there and then, saying so; and none of it is written
 // down as a refusal, which is what a ban counts.
 func TestClosingARoomEndsTheReadAnAgentIsWaitingOn(t *testing.T) {

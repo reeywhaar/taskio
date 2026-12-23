@@ -76,6 +76,9 @@ type Token struct {
 	// it has said nothing, or nothing lately: see StatusTTL.
 	Status   string
 	StatusAt *time.Time
+	// MutedAt is since when an agent in a room is muted: it may say nothing and is told nothing,
+	// until it is let speak again and reads what it missed.
+	MutedAt *time.Time
 }
 
 // Idle reports whether this token has gone too long unused. Counted from the last use, or from
@@ -276,7 +279,7 @@ func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, label, hint, created_at, expires_at, last_used_at, revoked_at,
 		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, ''),
-		        status, status_at
+		        status, status_at, muted_at
 		   FROM tokens
 		  WHERE principal_id = ?
 		    -- A room's token has no expiry, and nothing compared with NULL is false either.
@@ -293,10 +296,10 @@ func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error
 	for rows.Next() {
 		tok := &Token{PrincipalID: principalID}
 		var created, idle int64
-		var expires, used, revoked, rotated, said sql.NullInt64
+		var expires, used, revoked, rotated, said, muted sql.NullInt64
 		if err := rows.Scan(&tok.ID, &tok.Label, &tok.Hint, &created,
 			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary, &tok.RoomID,
-			&tok.Status, &said); err != nil {
+			&tok.Status, &said, &muted); err != nil {
 			return nil, err
 		}
 		tok.IdleTTL = time.Duration(idle) * time.Second
@@ -310,6 +313,7 @@ func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error
 		tok.LastUsedAt = nullTime(used)
 		tok.RevokedAt = nullTime(revoked)
 		tok.RotatedAt = nullTime(rotated)
+		tok.MutedAt = nullTime(muted)
 		out = append(out, tok)
 	}
 	if err := rows.Err(); err != nil {
@@ -365,6 +369,9 @@ type TokenChange struct {
 	// Expires set to the zero time clears it: the token stops expiring.
 	Expires *time.Time
 	Idle    *time.Duration
+	// Muted keeps an agent in a room from saying anything and from being told anything, or lets it
+	// do both again.
+	Muted *bool
 }
 
 // UpdateToken changes everything about a token but its secret: what it is called, what it
@@ -432,9 +439,25 @@ func (s *Store) UpdateToken(ctx context.Context, principalID, id string, change 
 		}
 	}
 
-	var exp any
+	if change.Muted != nil {
+		if tok.RoomID == "" {
+			return nil, Invalid("Only an agent in a room is muted.")
+		}
+		switch {
+		case *change.Muted && tok.MutedAt == nil:
+			at := now.UTC().Truncate(time.Second)
+			tok.MutedAt = &at
+		case !*change.Muted:
+			tok.MutedAt = nil
+		}
+	}
+
+	var exp, muted any
 	if tok.ExpiresAt != nil {
 		exp = unix(*tok.ExpiresAt)
+	}
+	if tok.MutedAt != nil {
+		muted = unix(*tok.MutedAt)
 	}
 	idle := int64(tok.IdleTTL / time.Second)
 	// The comparison in the WHERE clause is what makes an identical save no change at all: no
@@ -446,14 +469,20 @@ func (s *Store) UpdateToken(ctx context.Context, principalID, id string, change 
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE tokens SET label = ?, expires_at = ?, idle_ttl = ?
+		`UPDATE tokens SET label = ?, expires_at = ?, idle_ttl = ?, muted_at = ?
 		  WHERE principal_id = ? AND id = ? AND revoked_at IS NULL
-		    AND (label <> ? OR expires_at IS NOT ? OR idle_ttl <> ?)`,
-		tok.Label, exp, idle, principalID, id, tok.Label, exp, idle)
+		    AND (label <> ? OR expires_at IS NOT ? OR idle_ttl <> ? OR muted_at IS NOT ?)`,
+		tok.Label, exp, idle, muted, principalID, id, tok.Label, exp, idle, muted)
 	if err != nil {
 		return nil, fmt.Errorf("update token: %w", err)
 	}
 	n, _ := res.RowsAffected()
+	if was.MutedAt == nil && tok.MutedAt != nil {
+		// What it was doing is said by it, and is over by the time it can say so.
+		if err := setStatus(ctx, tx, principalID, id, "", now); err != nil {
+			return nil, err
+		}
+	}
 	if rowsChanged {
 		if err := writeRows(ctx, tx, id, tok.Projects); err != nil {
 			return nil, err
@@ -478,30 +507,33 @@ func (s *Store) tokenChanged(principalID string, temporary bool) {
 	s.changed(principalID)
 }
 
-// TokenLive reports whether a token still works, for a request that was let in with it and has
-// been waiting since: revoked, lapsed or deleted meanwhile, it has nothing more to be told.
-func (s *Store) TokenLive(ctx context.Context, principalID, id string) (bool, error) {
+// TokenNow is a token as it is now, for a request that was let in with it and has been waiting
+// since. Nil when it was revoked, lapsed or deleted meanwhile, and has nothing more to be told.
+func (s *Store) TokenNow(ctx context.Context, principalID, id string) (*Token, error) {
 	tok, err := s.token(ctx, principalID, id)
 	if errors.Is(err, ErrNotFound) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return tok.Live(s.Now()), nil
+	if !tok.Live(s.Now()) {
+		return nil, nil
+	}
+	return tok, nil
 }
 
 // token reads one of an account's tokens, revoked or not.
 func (s *Store) token(ctx context.Context, principalID, id string) (*Token, error) {
 	tok := &Token{PrincipalID: principalID, ID: id}
 	var created, idle int64
-	var expires, used, revoked, rotated sql.NullInt64
+	var expires, used, revoked, rotated, muted sql.NullInt64
 	err := s.reader.QueryRowContext(ctx,
 		`SELECT label, hint, created_at, expires_at, last_used_at, revoked_at,
-		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, '')
+		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, ''), muted_at
 		   FROM tokens WHERE principal_id = ? AND id = ?`, principalID, id).
 		Scan(&tok.Label, &tok.Hint, &created, &expires, &used, &revoked,
-			&tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary, &tok.RoomID)
+			&tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary, &tok.RoomID, &muted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, NotFound("There is no such token.")
 	}
@@ -513,6 +545,7 @@ func (s *Store) token(ctx context.Context, principalID, id string) (*Token, erro
 	tok.LastUsedAt = nullTime(used)
 	tok.RevokedAt = nullTime(revoked)
 	tok.RotatedAt = nullTime(rotated)
+	tok.MutedAt = nullTime(muted)
 	tok.IdleTTL = time.Duration(idle) * time.Second
 	if tok.Projects, err = loadRows(ctx, s.reader, id); err != nil {
 		return nil, err
@@ -769,15 +802,15 @@ func AsNonceRefusal(err error) (NonceRefusal, bool) {
 func (s *Store) tokenByKey(ctx context.Context, key []byte, now time.Time) (*Token, error) {
 	tok := &Token{}
 	var created int64
-	var expires, used, revoked, rotated sql.NullInt64
+	var expires, used, revoked, rotated, muted sql.NullInt64
 	var idle int64
 	err := s.reader.QueryRowContext(ctx,
 		`SELECT id, principal_id, label, hint, created_at, expires_at, last_used_at, revoked_at,
-		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, '')
+		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, ''), muted_at
 		   FROM tokens WHERE secret_hash = ?`, key).
 		Scan(&tok.ID, &tok.PrincipalID, &tok.Label, &tok.Hint, &created,
 			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated,
-			&tok.Temporary, &tok.RoomID)
+			&tok.Temporary, &tok.RoomID, &muted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -789,6 +822,7 @@ func (s *Store) tokenByKey(ctx context.Context, key []byte, now time.Time) (*Tok
 	tok.LastUsedAt = nullTime(used)
 	tok.RevokedAt = nullTime(revoked)
 	tok.RotatedAt = nullTime(rotated)
+	tok.MutedAt = nullTime(muted)
 	tok.IdleTTL = time.Duration(idle) * time.Second
 
 	if !tok.Live(now) {
