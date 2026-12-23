@@ -56,8 +56,9 @@ export function Rooms({
   const go = (route: Location["route"]) => onGo({ ...location, route });
   return (
     // Measured, for a room to know whether it has space for a column beside what is said: what is
-    // left of the window depends on the rail, which has three widths.
-    <div className="@container flex min-h-0 flex-1 flex-col">
+    // left of the window depends on the rail, which has three widths. Not without the rail, where
+    // the page scrolls as one and would take the column with it.
+    <div className="flex min-h-0 flex-1 flex-col md:@container">
       {location.route.name === "room" ? (
         <RoomView
           key={location.route.id}
