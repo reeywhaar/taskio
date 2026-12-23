@@ -450,7 +450,8 @@ function RoomView({
               aria-label="Rename"
               title="Rename"
               onClick={() => setRenaming(true)}
-              className="shrink-0 rounded-md p-1 text-faint hover:text-fg max-md:hidden @beside:ml-1 @beside:self-start @beside:justify-self-start"
+              // In the column it is level with the title's first line, which is 4px the taller.
+              className="shrink-0 rounded-md p-1 text-faint hover:text-fg max-md:hidden @beside:mt-0.5 @beside:ml-1 @beside:self-start @beside:justify-self-start"
             >
               <PencilIcon />
             </button>
