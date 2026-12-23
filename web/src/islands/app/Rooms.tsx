@@ -485,6 +485,7 @@ function RoomView({
   });
 
   const box = useRef<EditorHandle>(null);
+  const mention = (name: string) => box.current?.put(`@${name}`);
 
   const me = useQuery({ queryKey: qk.me, queryFn: getAuthMe });
   const outbox = useOutbox(id, messages);
@@ -606,6 +607,10 @@ function RoomView({
                               setInviting(true);
                             }}
                             onSay={say}
+                            onMention={(name) => {
+                              close();
+                              mention(name);
+                            }}
                             cards
                             className="flex-col gap-2"
                           />
@@ -706,6 +711,7 @@ function RoomView({
             messages={talk}
             onInvite={() => setInviting(true)}
             onSay={say}
+            onMention={mention}
             className="mt-1 flex-wrap gap-1.5 py-1 max-md:hidden @beside:col-span-2 @beside:row-start-3 @beside:-mx-2 @beside:min-h-0 @beside:flex-col @beside:flex-nowrap @beside:gap-2 @beside:overflow-y-auto @beside:px-2"
           />
         ) : null}
@@ -759,6 +765,7 @@ function RoomView({
                   onTask={onTask}
                   picked={picked}
                   onSay={room && !closed ? say : undefined}
+                  onName={room && !closed ? mention : undefined}
                   onReply={
                     room && !closed
                       ? () =>
@@ -915,6 +922,7 @@ function Agents({
   messages,
   onInvite,
   onSay,
+  onMention,
   cards = false,
   className,
 }: {
@@ -922,6 +930,8 @@ function Agents({
   messages: RoomMessage[];
   onInvite: () => void;
   onSay: (body: string) => void;
+  /** Puts an agent's name in the box, as one is spoken to. */
+  onMention: (name: string) => void;
   /** Cards wherever it is, and not only in the column. */
   cards?: boolean;
   className: string;
@@ -973,9 +983,15 @@ function Agents({
               {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
               <CrossIcon className="size-3.5" strokeWidth={2.5} />
             </button>
-            <span className="max-w-24 shrink-0 truncate text-fg card:col-start-1 card:row-start-1 card:max-w-none card:text-sm">
+            <button
+              type="button"
+              aria-label={`Mention ${agent.label}`}
+              title={`Mention @${agent.label}`}
+              onClick={() => onMention(agent.label)}
+              className="max-w-24 shrink-0 truncate text-fg hover:text-muted card:col-start-1 card:row-start-1 card:max-w-none card:text-left card:text-sm"
+            >
               {agent.label}
-            </span>
+            </button>
             <span className="min-w-0 flex-1 truncate card:col-span-5 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal">
               {words}
             </span>
@@ -1132,6 +1148,7 @@ function Message({
   onTask,
   picked,
   onSay,
+  onName,
   onReply,
 }: {
   message: RoomMessage;
@@ -1145,6 +1162,8 @@ function Message({
   picked: (to: number, answers: string[]) => string | undefined;
   /** Says one of the answers it offers. Left out where nothing more can be said. */
   onSay?: (body: string) => void;
+  /** Puts the name of the agent that said it in the box. Left out where nothing more can be said. */
+  onName?: (name: string) => void;
   /** Answers it. Left out where nothing more can be said. */
   onReply?: () => void;
 }) {
@@ -1160,7 +1179,18 @@ function Message({
       className="raised rounded-lg bg-bg px-3 py-2.5"
     >
       <div className="mb-1 flex items-center gap-2 text-xs">
-        <span className="font-semibold text-fg">{message.author}</span>
+        {message.agent && onName ? (
+          <button
+            type="button"
+            title={`Mention @${message.author}`}
+            onClick={() => onName(message.author)}
+            className="font-semibold text-fg hover:text-muted"
+          >
+            {message.author}
+          </button>
+        ) : (
+          <span className="font-semibold text-fg">{message.author}</span>
+        )}
         {message.agent ? <span className="text-faint">agent</span> : null}
         {/* What an agent calls it by, and what a reply names, written as both write it. */}
         <span className="ml-auto text-faint tabular-nums">@{message.id}</span>

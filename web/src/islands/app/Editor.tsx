@@ -64,6 +64,8 @@ export function Editor({
 }) {
   const [error, setError] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Whether the caret is where somebody left it, and not where a box just drawn has it: at its start.
+  const entered = useRef(false);
 
   /**
    * Insertion goes through execCommand where it exists.
@@ -157,6 +159,17 @@ export function Editor({
       el.select();
       insert(next);
     },
+    put: (word) => {
+      const el = ref.current;
+      if (!el) return;
+      const end = el.value.length;
+      if (!entered.current) el.setSelectionRange(end, end);
+      const before = el.value.slice(0, el.selectionStart);
+      const after = el.value.slice(el.selectionEnd);
+      insert(
+        `${/\S$/.test(before) ? " " : ""}${word}${/^\s/.test(after) ? "" : " "}`,
+      );
+    },
   }));
 
   // A floor of its own tint, so the browser's resize grip reads as the corner of the words above
@@ -199,6 +212,7 @@ export function Editor({
           rows={short ? 2 : 10}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onFocus={() => (entered.current = true)}
           onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
             // Not mid-composition: Enter there is choosing a character.
             // Cmd or Ctrl, never Shift: an iPhone's keyboard turns shift on after a Return, so
@@ -245,6 +259,8 @@ export type EditorHandle = {
   attach: (files: File[]) => void;
   /** Changes the whole of what is in the box, and leaves the caret at the end of it. */
   rewrite: (change: (text: string) => string) => void;
+  /** Puts a word in where the caret is, apart from the words on either side of it. */
+  put: (word: string) => void;
 };
 
 /**

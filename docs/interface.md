@@ -485,6 +485,10 @@ not say that nobody would answer. The pills are one width, whatever they say, wi
 at the end in two or three characters: as wide as their words, each change to one moved all those
 after it. The cards are one height for the same reason, with two lines for it.
 
+**An agent's name, pressed, goes in the message box as `@name`**, where the caret is: on its card, on
+its pill, and on what it said. Speaking to one of several is most of what is typed there, and a name
+half remembered is one nobody answers to. It is a word like any other, and undo takes it back.
+
 **An agent that is away is poked to see whether it is there.** One press asks it, by name, in the
 room: an ordinary message, which any agent can answer and nothing but an agent can. The others say
 for themselves that they are here. Until it says something or sets a status its card says it was

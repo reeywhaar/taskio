@@ -444,6 +444,49 @@ describe("Rooms", () => {
     await waitFor(() => expect(box.value).toBe("[[reply-to: @1]]\nLooking."));
   });
 
+  it("puts an agent's name in the box when it is pressed, where the caret is", async () => {
+    tokens = [
+      {
+        id: "judge",
+        label: "judge",
+        room: PLANNING,
+        revoked_at: null,
+        last_used_at: Date.now() / 1000,
+      } as Token,
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const name = await screen.findByRole("button", { name: "Mention judge" });
+    const box = screen.getByRole("textbox", {
+      name: "Message",
+    }) as HTMLTextAreaElement;
+    fireEvent.click(name);
+    await waitFor(() => expect(box.value).toBe("@judge "));
+    expect(document.activeElement).toBe(box);
+
+    // Between words, and apart from them. The name on what an agent said does the same.
+    fireEvent.change(box, { target: { value: "Ask about it" } });
+    box.setSelectionRange(3, 3);
+    fireEvent.click(await screen.findByRole("button", { name: "builder" }));
+    await waitFor(() => expect(box.value).toBe("Ask @builder about it"));
+
+    // From the menu on a phone as well, which shuts for it.
+    const more = screen.getByRole("button", { name: "More" });
+    fireEvent.click(more);
+    box.setSelectionRange(box.value.length, box.value.length);
+    fireEvent.click(
+      within(more.parentElement!).getByRole("button", {
+        name: "Mention judge",
+      }),
+    );
+    await waitFor(() =>
+      expect(box.value).toBe("Ask @builder about it @judge "),
+    );
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(box);
+  });
+
   it("draws what a message answers, and says when it is gone", async () => {
     messages = [
       ...messages,
