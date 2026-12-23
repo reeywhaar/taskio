@@ -274,6 +274,48 @@ func TestAnAgentThatMissedTheEndIsNotAGuess(t *testing.T) {
 	}
 }
 
+// An agent says what it is doing beside its name: replaced, cleared, and lapsed by itself, since one
+// that crashed would go on saying it was working.
+func TestAnAgentSaysWhatItIsDoing(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	now := time.Now()
+	st.SetClock(func() time.Time { return now })
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	path := "/api/rooms/" + room + "/status"
+	status := func() any {
+		t.Helper()
+		return c.json(c.do("GET", "/api/tokens", ""))["tokens"].([]any)[0].(map[string]any)["status"]
+	}
+	before := st.Changes()
+
+	if r := a.do("POST", path, `{"text":"  fixing\nthe tests "}`); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("set = %s", r.Status)
+	}
+	if got := status(); got != "fixing the tests" {
+		t.Errorf("status = %q", got)
+	}
+	if r := a.do("POST", path, `{"text":"`+strings.Repeat("x", 61)+`"}`); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("a long one = %s, want 400", r.Status)
+	}
+	if r := c.do("POST", path, `{"text":"mine"}`); r.StatusCode != http.StatusForbidden {
+		t.Errorf("the account's = %s, want 403", r.Status)
+	}
+	now = now.Add(31 * time.Minute)
+	if got := status(); got != "" {
+		t.Errorf("half an hour on = %q, want lapsed", got)
+	}
+	a.do("POST", path, `{"text":"back"}`)
+	a.do("POST", path, `{"text":""}`)
+	if got := status(); got != "" {
+		t.Errorf("cleared = %q", got)
+	}
+	if st.Changes() != before {
+		t.Error("a status is a change a backup is sent for")
+	}
+}
+
 // A room's token opens a picture its room was shown, and is told of any other what it would be of
 // one that does not exist; a browser is sent the sizes to draw them at, and an agent is not.
 func TestARoomsAgentOpensWhatTheRoomWasShown(t *testing.T) {

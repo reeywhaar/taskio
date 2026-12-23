@@ -67,6 +67,28 @@ const at = (route: Location["route"]): Location => ({
   filters: { project: "", tags: [], view: "todo", q: "" },
 });
 
+/** An upload that lands, or fails, when the test says. */
+function upload() {
+  let land!: (asset: object) => void;
+  let fail!: (err: Error) => void;
+  vi.mocked(postAssets).mockReturnValueOnce(
+    new Promise((resolve, reject) => {
+      land = resolve as typeof land;
+      fail = reject;
+    }),
+  );
+  return {
+    land: (asset: object) => land(asset),
+    fail: (e: Error) => fail(e),
+  };
+}
+const paste = (box: HTMLElement, name: string) =>
+  fireEvent.paste(box, {
+    clipboardData: { files: [new File(["x"], name, { type: "image/png" })] },
+  });
+const pressSend = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
 describe("Rooms", () => {
   beforeEach(() => {
     rooms = [room(PLANNING, "Planning"), room(DONE, "Done with", true)];
@@ -131,13 +153,18 @@ describe("Rooms", () => {
     );
   });
 
-  it("lists who is in the room and when each was last heard from, and drops one", async () => {
+  it("lists who is in the room and what each is doing or when it was heard from, and drops one", async () => {
     const now = Date.now() / 1000;
     const agent = (id: string, more: Partial<Token>) =>
       ({ id, label: id, room: PLANNING, revoked_at: null, ...more }) as Token;
     tokens = [
       agent("builder", { last_used_at: now - 20 }),
       agent("judge", { last_used_at: now - 300 }),
+      agent("taskio", {
+        last_used_at: now - 5,
+        status: "fixing the tests",
+        status_at: now - 240,
+      }),
       agent("late", { last_used_at: null }),
       agent("elsewhere", { room: DONE, last_used_at: now }),
       agent("let go", { revoked_at: now, last_used_at: now }),
@@ -145,12 +172,19 @@ describe("Rooms", () => {
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
-    const list = await screen.findByRole("list", { name: "Agents" });
+    await screen.findByRole("button", { name: "Drop builder" });
+    const list = screen.getByRole("list", { name: "Agents" });
     expect(
       within(list)
         .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual(["builderjust now", "judge5 mins ago", "latenot joined yet"]);
+        .map((item) => item.textContent.trim()),
+    ).toEqual([
+      "builderjust now",
+      "judge5 mins ago",
+      "taskiofixing the tests4 mins",
+      "latenot joined yet",
+      "Invite agent",
+    ]);
 
     fireEvent.click(within(list).getByRole("button", { name: "Drop judge" }));
     await waitFor(() => expect(deleteTokensById).toHaveBeenCalled());
@@ -161,7 +195,8 @@ describe("Rooms", () => {
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const title = screen.getByLabelText("Title") as HTMLInputElement;
     expect(title.value).toBe("Planning");
     fireEvent.change(title, { target: { value: "Planning, spring" } });
@@ -174,13 +209,8 @@ describe("Rooms", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("sends a picture once it has uploaded, and not its placeholder", async () => {
-    let land!: (asset: object) => void;
-    vi.mocked(postAssets).mockReturnValue(
-      new Promise((resolve) => {
-        land = resolve as typeof land;
-      }),
-    );
+  it("shows a picture beside the words, and sends it after them once it is up", async () => {
+    const shot = upload();
     vi.mocked(postRoomMessage).mockClear();
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
@@ -188,21 +218,58 @@ describe("Rooms", () => {
     const box = (await screen.findByRole("textbox", {
       name: "Message",
     })) as HTMLTextAreaElement;
-    const file = new File(["x"], "shot.png", { type: "image/png" });
-    fireEvent.paste(box, { clipboardData: { files: [file] } });
-    await waitFor(() => expect(box.value).toContain("uploading-"));
+    fireEvent.change(box, { target: { value: "reply-to: @2\nLike this" } });
+    paste(box, "shot.png");
+    expect(
+      await screen.findByRole("button", { name: "Remove shot.png" }),
+    ).toBeDefined();
+    // Nothing of it among the words.
+    expect(box.value).toBe("reply-to: @2\nLike this");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await new Promise((r) => setTimeout(r, 20));
     expect(postRoomMessage).not.toHaveBeenCalled();
 
-    land({ url: "/api/assets/a_1", image: true });
+    shot.land({ url: "/api/assets/a_1", image: true });
     await waitFor(() =>
       expect(postRoomMessage).toHaveBeenCalledWith(
         PLANNING,
-        "![shot.png](/api/assets/a_1)",
+        "reply-to: @2\nLike this\n\n![shot.png](/api/assets/a_1)",
       ),
     );
     await waitFor(() => expect(box.value).toBe(""));
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+
+  it("sends a picture alone, drops one taken off, and nothing when one fails", async () => {
+    upload().land({ url: "/api/assets/a_1", image: true });
+    vi.mocked(postRoomMessage).mockClear();
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const box = await screen.findByRole("textbox", { name: "Message" });
+    paste(box, "one.png");
+    const two = upload();
+    paste(box, "two.png");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove two.png" }),
+    );
+    two.land({ url: "/api/assets/a_2", image: true });
+    pressSend();
+    await waitFor(() =>
+      expect(postRoomMessage).toHaveBeenCalledWith(
+        PLANNING,
+        "![one.png](/api/assets/a_1)",
+      ),
+    );
+
+    const three = upload();
+    fireEvent.change(box, { target: { value: "See this" } });
+    paste(box, "three.png");
+    pressSend();
+    three.fail(new Error("Out of storage."));
+    expect(await screen.findByText("Out of storage.")).toBeDefined();
+    expect(postRoomMessage).toHaveBeenCalledTimes(1);
+    expect((box as HTMLTextAreaElement).value).toBe("See this");
   });
 
   it("answers a message by its number, one at a time, keeping what is typed", async () => {
@@ -252,7 +319,8 @@ describe("Rooms", () => {
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Invite agent" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Reply/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Reopen" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Reopen" })).toBeDefined();
   });
 
   it("invites an agent by name, and shows the link to paste", async () => {

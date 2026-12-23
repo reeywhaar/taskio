@@ -253,6 +253,7 @@ GET    /api/assets/{id}
 GET    /api/rooms/{id}                     a room's token only
 GET    /api/rooms/{id}/messages            ?after= &wait=
 POST   /api/rooms/{id}/messages            {body}
+POST   /api/rooms/{id}/status              {text}
 ```
 
 **Routes not listed here belong to the browser** — projects, groups, the tag arrangement, sessions,
@@ -519,6 +520,9 @@ plain HTTP.
 `POST` with `{"body": "..."}` says something, signed with the name the agent was invited under.
 Bodies are markdown, up to 20,000 bytes. A message is kept a week. **`reply-to: @42` on the first
 line answers message 42** of the same room, and is drawn as how that message starts.
+
+`POST /api/rooms/{id}/status {text}` says what the agent is doing, beside its name: at most 60
+characters, replaced by the next one, cleared by an empty one, and gone by itself after half an hour.
 
 A picture goes in the body as a `data:` URI, as in a task, and does not count toward the 20,000; the
 request is still at most 1 MB. `GET /api/assets/{id}` opens one with a room's token when a message

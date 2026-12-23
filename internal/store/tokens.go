@@ -72,6 +72,10 @@ type Token struct {
 	// routes refuse it outright. It has no expiry: it works while the room is active, which the
 	// room's routes check.
 	RoomID string
+	// Status is what an agent in a room says it is doing, and StatusAt when it said so. Empty when
+	// it has said nothing, or nothing lately: see StatusTTL.
+	Status   string
+	StatusAt *time.Time
 }
 
 // Idle reports whether this token has gone too long unused. Counted from the last use, or from
@@ -271,7 +275,8 @@ func (s *Store) mintToken(ctx context.Context, principalID, label string, projec
 func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, label, hint, created_at, expires_at, last_used_at, revoked_at,
-		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, '')
+		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, ''),
+		        status, status_at
 		   FROM tokens
 		  WHERE principal_id = ?
 		    -- A room's token has no expiry, and nothing compared with NULL is false either.
@@ -288,12 +293,18 @@ func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error
 	for rows.Next() {
 		tok := &Token{PrincipalID: principalID}
 		var created, idle int64
-		var expires, used, revoked, rotated sql.NullInt64
+		var expires, used, revoked, rotated, said sql.NullInt64
 		if err := rows.Scan(&tok.ID, &tok.Label, &tok.Hint, &created,
-			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary, &tok.RoomID); err != nil {
+			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary, &tok.RoomID,
+			&tok.Status, &said); err != nil {
 			return nil, err
 		}
 		tok.IdleTTL = time.Duration(idle) * time.Second
+		if at := nullTime(said); at != nil && s.Now().Sub(*at) < StatusTTL {
+			tok.StatusAt = at
+		} else {
+			tok.Status = ""
+		}
 		tok.CreatedAt = time.Unix(created, 0).UTC()
 		tok.ExpiresAt = nullTime(expires)
 		tok.LastUsedAt = nullTime(used)

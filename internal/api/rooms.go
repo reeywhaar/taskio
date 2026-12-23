@@ -272,6 +272,29 @@ func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, renderRoomMessage(m))
 }
 
+type statusRequest struct {
+	Text string `json:"text"`
+}
+
+// setStatus is an agent saying what it is doing, for the pill with its name on it. Beside the
+// conversation rather than in it: "working on it" said as a message is one more to read past.
+func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
+	tok := tokenOf(r)
+	if tok == nil {
+		refuse(w, http.StatusForbidden, CodeForbidden, "A status is an agent's.")
+		return
+	}
+	var req statusRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := s.store.SetStatus(r.Context(), tok.PrincipalID, tok.ID, req.Text); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type roomInviteRequest struct {
 	// Name is what the agent is called in the room.
 	Name string `json:"name"`

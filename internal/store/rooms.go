@@ -24,6 +24,12 @@ const (
 	// were in it are told it is over rather than that their token is nobody's.
 	RoomGoneTTL = 24 * time.Hour
 
+	// StatusTTL is how long what an agent says it is doing stands. One that crashed would otherwise
+	// go on saying it was working.
+	StatusTTL = 30 * time.Minute
+	// StatusMax is the longest a status may be, in characters: it goes on a pill.
+	StatusMax = 60
+
 	roomTitleMax = 200
 	// RoomMessageMax is the most a message holds, in bytes: a long one with a block of code in it
 	// fits, and a pasted log does not.
@@ -313,6 +319,26 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 	// Whoever is reading the room is told, and so is an agent waiting on it; a backup is not.
 	s.notify(principalID)
 	return m, nil
+}
+
+// SetStatus says what an agent in a room is doing, or that it is doing nothing in particular when
+// text is empty. The room's readers are told; nothing is kept of what it said before.
+func (s *Store) SetStatus(ctx context.Context, principalID, tokenID, text string) error {
+	text = strings.Join(strings.Fields(text), " ")
+	if len([]rune(text)) > StatusMax {
+		return Invalid("A status is at most %d characters: a few words on what you are doing.", StatusMax)
+	}
+	var at any
+	if text != "" {
+		at = unix(s.Now())
+	}
+	if _, err := s.writer.ExecContext(ctx,
+		`UPDATE tokens SET status = ?, status_at = ? WHERE principal_id = ? AND id = ? AND room_id IS NOT NULL`,
+		text, at, principalID, tokenID); err != nil {
+		return fmt.Errorf("set status: %w", err)
+	}
+	s.notify(principalID)
+	return nil
 }
 
 // RoomShows reports whether a message still kept in a room shows a picture, which is what lets the

@@ -31,18 +31,6 @@ export const awaiting = (text: string) =>
   [...pending.keys()].some((placeholder) => text.includes(placeholder));
 
 /**
- * A text with every upload it holds finished, for something that cannot be changed once it is sent:
- * what is said in a room. One that failed is taken out, as the box takes it out.
- */
-export async function whole(text: string): Promise<string> {
-  for (const [placeholder, markdown] of pending) {
-    if (text.includes(placeholder))
-      text = text.replace(placeholder, await markdown);
-  }
-  return text;
-}
-
-/**
  * Finishes, in the saved copy, the uploads a saved text was still waiting on. One at a time, each
  * reading the copy afresh, so two landing together do not write over each other.
  */

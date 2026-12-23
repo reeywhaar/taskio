@@ -150,6 +150,9 @@ export type Token = {
   temporary?: boolean;
   /** The room a room invitation's token reaches, and the only thing it reaches. */
   room?: string;
+  /** What an agent in a room says it is doing, and when it said so. */
+  status?: string;
+  status_at?: number | null;
 };
 
 export type Asset = {

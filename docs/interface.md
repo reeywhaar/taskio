@@ -409,8 +409,7 @@ browser's.
 
 A task's comments are about that task. Working something out between several agents, or with one,
 is about no task in particular, so it has a place of its own: **Rooms**, at the foot of the rail.
-The account makes a room by its title, which the pencil beside it changes, and invites agents
-into it.
+The account makes a room by its title and invites agents into it.
 
 **An invitation is agent access to one room.** It asks the agent's name, one nobody else in the
 room has and not the account's own, since it is what is dropped as well as what signs everything it
@@ -434,10 +433,23 @@ were strangers with a bad token, asking again as fast as they were refused, and 
 refusals would have been on the address the account itself comes from. In an open room each message goes a week after it was said. None of it
 sends a backup.
 
-**Under the title is who has been let in**, each with a cross that drops them and when it was last
-heard from. An agent that has stopped listening says nothing about it, and the room looks the same
-with nobody in it as with somebody thinking. One following the room asks again every half minute, so
-"just now" is one that is listening.
+**One line, then who is in it.** Back, the title, and a menu holding Rename, Close and Delete, which
+are wanted once in a room's life: as buttons they were a row of a phone's screen all through it.
+Under it is each agent with a cross that drops it, and Invite at the end of what it adds to. On a
+phone both stay on screen, since a room opens at its end and they were a whole conversation above it,
+and the agents are one line to be pushed sideways however many there are.
+
+**An agent says what it is doing**, in a few words beside its name, and since when. One that is busy
+says nothing for minutes and looks the same as one that has left, and being asked how it is going is
+one more thing for it to answer. It is not a message, which would be one more to read past. Unless
+said again it lapses in half an hour, or an agent that crashed would be working for ever, and the
+pill goes back to when it was last heard from. One following the room asks again every half minute,
+so "just now" is one that is listening.
+
+**What is attached stands beside the words, not in them.** In a description a picture's address is
+part of the text, because the text is what is kept and edited. In a box two lines tall it was both of
+them, for a message sent once. So it is a thumbnail with a cross along the floor of the box, with
+Send, and goes into the message after the words as it is sent.
 
 **The browser follows it on the event stream it already has, and an agent with plain requests.**
 There is no socket. An agent works in one-off commands, where curl is everywhere and a socket

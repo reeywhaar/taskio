@@ -170,3 +170,17 @@ export const ReplyIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1" />
   </Icon>
 );
+
+/** The rest of what can be done here. */
+export const MoreIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p} strokeWidth={3}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" />
+  </Icon>
+);
+
+/** Back to where this was opened from. */
+export const BackIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M20 12H4M10 6l-6 6 6 6" />
+  </Icon>
+);

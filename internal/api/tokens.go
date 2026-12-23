@@ -34,6 +34,9 @@ type tokenBody struct {
 	// Room is the room a room invitation's token reaches, and the only thing it reaches. Empty
 	// for any other token.
 	Room string `json:"room"`
+	// Status is what an agent in a room says it is doing, and StatusAt when it said so.
+	Status   string `json:"status"`
+	StatusAt *int64 `json:"status_at"`
 }
 
 // tokenRow is one project a token reaches, and what confines it there.
@@ -76,6 +79,8 @@ func renderToken(t *store.Token, projects map[string]*store.Project) tokenBody {
 		RotatedAt:   unixPtr(t.RotatedAt),
 		Temporary:   t.Temporary,
 		Room:        t.RoomID,
+		Status:      t.Status,
+		StatusAt:    unixPtr(t.StatusAt),
 	}
 }
 

@@ -12,10 +12,14 @@ import { ChevronDownIcon } from "@app/components/icons/Icon";
  */
 export function Menu({
   label,
+  name,
   disabled,
   children,
 }: {
   label: ReactNode;
+  /** What it is called where its label is only a mark: no chevron then, and it opens from its
+   *  right edge, since a mark alone stands at the end of a line. */
+  name?: string;
   disabled?: boolean;
   /** The items, each given a way to close the menu once it has done its thing. */
   children: (close: () => void) => ReactNode;
@@ -43,18 +47,22 @@ export function Menu({
     <div ref={box} className="relative">
       <Button
         size="compact"
+        aria-label={name}
+        title={name}
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
         {label}
-        <ChevronDownIcon className={open ? "rotate-180" : ""} />
+        {name ? null : <ChevronDownIcon className={open ? "rotate-180" : ""} />}
       </Button>
       {open ? (
         <div
           role="menu"
-          className="aloft absolute top-full left-0 z-40 mt-1.5 flex min-w-32 flex-col rounded-lg bg-bg p-1"
+          className={`aloft absolute top-full z-40 mt-1.5 flex min-w-32 flex-col rounded-lg bg-bg p-1 ${
+            name ? "right-0" : "left-0"
+          }`}
         >
           {children(() => setOpen(false))}
         </div>

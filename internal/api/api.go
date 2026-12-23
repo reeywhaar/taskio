@@ -167,6 +167,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, docs *
 	s.handleAgent("GET /api/rooms/{id}", s.requireRoom(s.getRoom))
 	s.handleAgent("GET /api/rooms/{id}/messages", s.requireRoom(s.listRoomMessages))
 	s.handleAgent("POST /api/rooms/{id}/messages", s.requireRoom(s.postRoomMessage))
+	s.handleAgent("POST /api/rooms/{id}/status", s.requireRoom(s.setStatus))
 	s.handle("GET /api/rooms", s.requireSession(s.listRooms))
 	s.handle("POST /api/rooms", s.requireSession(s.createRoom))
 	s.handle("PATCH /api/rooms/{id}", s.requireSession(s.patchRoom))

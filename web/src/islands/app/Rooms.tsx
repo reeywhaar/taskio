@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { qk } from "@app/api/keys";
@@ -9,7 +9,6 @@ import {
   patchRoom,
   postRoom,
   postRoomInvite,
-  postRoomMessage,
   type RoomInvite,
 } from "@app/api/actions/rooms";
 import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
@@ -18,21 +17,24 @@ import { ago } from "@app/ago";
 import { copy } from "@app/clipboard";
 import { excerpt } from "@app/markdown";
 import { readReply, writeReply } from "@app/replyTo";
-import { whole } from "@app/uploads";
 import { Button } from "@app/components/Button";
 import { useConfirm } from "@app/components/Confirm";
 import { Dialog } from "@app/components/Dialog";
 import { Field } from "@app/components/Field";
+import { Menu, MenuItem } from "@app/components/Menu";
 import { TextField } from "@app/components/TextField";
 import {
+  BackIcon,
   CheckIcon,
   CopyIcon,
   CrossIcon,
-  PencilIcon,
+  MoreIcon,
+  PlusIcon,
   ReplyIcon,
 } from "@app/components/icons/Icon";
-import { Editor, sendKeys, type EditorHandle } from "@app/islands/app/Editor";
+import type { EditorHandle } from "@app/islands/app/Editor";
 import { Preview } from "@app/islands/app/Preview";
+import { Composer } from "@app/islands/app/RoomComposer";
 import { firstPicture } from "@app/islands/app/TaskRow";
 import type { Location } from "@app/islands/app/route";
 
@@ -338,78 +340,81 @@ function RoomView({
 
   return (
     <>
-      {/* A band of its own under the buttons, as the list's toolbar has, and one over the message
-          box: above the breakpoint what was said scrolls between the two, and ran into both. */}
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-4 md:px-6 md:pb-1.5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="text-xs text-muted hover:text-fg"
-        >
-          ← Rooms
-        </button>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          {/* A line of its own on a phone, where three buttons leave it a word. */}
-          <div className="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-0">
-            <h2 className="truncate text-lg font-semibold">
-              {room?.title ?? " "}
-            </h2>
-            {/* Beside what it changes, and drawn at rest: there is one of it on the page, so it
-                has no need to wait for a pointer as a row's pencil does. */}
-            {room ? (
-              <button
-                type="button"
-                aria-label="Rename"
-                title="Rename"
-                onClick={() => setRenaming(true)}
-                className="shrink-0 rounded-md p-1.5 text-faint hover:bg-shade hover:text-fg"
-              >
-                <PencilIcon />
-              </button>
-            ) : null}
-            {closed ? (
-              <span className="shrink-0 text-sm text-muted">closed</span>
-            ) : null}
-          </div>
+      {/* One line, and the agents under it. Close, Rename and Delete are wanted once in a room's
+          life, and as buttons they were a row of a phone's screen for all of it, Delete a slip away
+          from Close.
+
+          It stays on a phone, where the page scrolls as one: a room opens at its end, and what the
+          agents are doing was a whole conversation above it. A band of its own below, as the
+          list's toolbar has: what was said scrolls under it, and ran into the buttons. */}
+      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-3 pb-1.5 max-md:sticky max-md:top-0 max-md:z-20 max-md:bg-page md:px-6 md:pt-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Rooms"
+            title="Rooms"
+            onClick={onBack}
+            className="-ml-1 shrink-0 rounded-md p-1 text-lg text-muted hover:bg-shade hover:text-fg"
+          >
+            <BackIcon />
+          </button>
+          <h2 className="min-w-0 truncate text-lg font-semibold">
+            {room?.title ?? " "}
+          </h2>
+          {closed ? (
+            <span className="shrink-0 text-sm text-muted">closed</span>
+          ) : null}
+          <span className="flex-1" />
           {room ? (
-            <>
-              {closed ? null : (
-                <Button size="bar" onClick={() => setInviting(true)}>
-                  Invite agent
-                </Button>
+            <Menu name="More" label={<MoreIcon className="size-4" />}>
+              {(close) => (
+                <>
+                  <MenuItem
+                    onClick={() => {
+                      close();
+                      setRenaming(true);
+                    }}
+                  >
+                    Rename
+                  </MenuItem>
+                  <MenuItem
+                    disabled={status.isPending}
+                    onClick={() => {
+                      close();
+                      status.mutate(closed ? "active" : "closed");
+                    }}
+                  >
+                    {closed ? "Reopen" : "Close"}
+                  </MenuItem>
+                  <MenuItem
+                    danger
+                    disabled={remove.isPending}
+                    onClick={async () => {
+                      close();
+                      const yes = await confirm({
+                        title: `Delete ${room.title}?`,
+                        message:
+                          "Everything said in it goes, and every agent invited loses its way in.",
+                        confirm: "Delete",
+                        danger: true,
+                      });
+                      if (yes) remove.mutate();
+                    }}
+                  >
+                    Delete…
+                  </MenuItem>
+                </>
               )}
-              <Button
-                size="bar"
-                disabled={status.isPending}
-                onClick={() => status.mutate(closed ? "active" : "closed")}
-              >
-                {closed ? "Reopen" : "Close"}
-              </Button>
-              <Button
-                size="bar"
-                variant="danger"
-                disabled={remove.isPending}
-                onClick={async () => {
-                  const yes = await confirm({
-                    title: `Delete ${room.title}?`,
-                    message:
-                      "Everything said in it goes, and every agent invited loses its way in.",
-                    confirm: "Delete",
-                    danger: true,
-                  });
-                  if (yes) remove.mutate();
-                }}
-              >
-                Delete…
-              </Button>
-            </>
+            </Menu>
           ) : null}
         </div>
-        {room && !closed ? <Agents room={id} /> : null}
+        {room && !closed ? (
+          <Agents room={id} onInvite={() => setInviting(true)} />
+        ) : null}
       </div>
 
       <div ref={scroller} className="md:min-h-0 md:flex-1 md:overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-3 pt-4 pb-1 md:px-6 md:py-0.5">
+        <div className="mx-auto w-full max-w-3xl px-3 pt-0.5 pb-1 md:px-6 md:py-0.5">
           {messages.isError ? (
             <p className="text-sm text-accent">
               What was said could not be loaded.{" "}
@@ -492,7 +497,7 @@ const seen = (token: Token) =>
  * nobody answers, so each says when it was last heard from. Asked again every few seconds, because
  * being seen is not a change anybody is told of.
  */
-function Agents({ room }: { room: string }) {
+function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
   const client = useQueryClient();
   const tokens = useQuery({
     queryKey: qk.tokens,
@@ -506,15 +511,21 @@ function Agents({ room }: { room: string }) {
   const agents = (tokens.data?.tokens ?? []).filter(
     (token) => token.room === room && !token.revoked_at,
   );
-  if (agents.length === 0) return null;
   return (
-    <ul aria-label="Agents" className="mt-2 flex flex-wrap gap-1.5">
+    // One line on a phone however many there are, to be pushed sideways: it stays on screen, and a
+    // second and third line of it would too. Padded, or the edge they scroll under cuts off what a
+    // raised thing casts.
+    <ul
+      aria-label="Agents"
+      className="mt-1 flex gap-1.5 py-1 max-md:-mx-3 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] md:flex-wrap max-md:[&::-webkit-scrollbar]:hidden"
+    >
       {agents.map((agent) => (
         <li
           key={agent.id}
           // Not a button, so it does not go in when pressed: only its cross does anything.
           data-still
-          className="raised flex h-7 max-w-full items-center rounded-full bg-bg text-xs text-muted"
+          title={agent.status ? `Last heard from ${seen(agent)}` : undefined}
+          className="raised flex h-7 max-w-full shrink-0 items-center rounded-full bg-bg text-xs whitespace-nowrap text-muted"
         >
           {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
               it is let back in with a new invitation. */}
@@ -528,10 +539,34 @@ function Agents({ room }: { room: string }) {
           >
             <CrossIcon className="size-3.5" />
           </button>
-          <span className="min-w-0 truncate pl-1 text-fg">{agent.label}</span>
-          <span className="shrink-0 pr-2.5 pl-1.5">{seen(agent)}</span>
+          <span className="pl-1 text-fg">{agent.label}</span>
+          {/* What it is doing says more than that it is there, and since when says whether to
+              believe it. */}
+          {agent.status && agent.status_at ? (
+            <>
+              <span className="max-w-44 min-w-0 truncate pl-1.5 md:max-w-80">
+                {agent.status}
+              </span>
+              <span className="pr-2.5 pl-1.5 text-faint">
+                {ago(agent.status_at).replace(/ ago$/, "")}
+              </span>
+            </>
+          ) : (
+            <span className="pr-2.5 pl-1.5">{seen(agent)}</span>
+          )}
         </li>
       ))}
+      {/* At the end of what it adds to, drawn as the New tag pill is. */}
+      <li className="shrink-0">
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={onInvite}
+          className="inline-flex h-7 items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 text-xs whitespace-nowrap text-muted hover:border-faint hover:text-fg"
+        >
+          <PlusIcon /> Invite agent
+        </button>
+      </li>
     </ul>
   );
 }
@@ -633,75 +668,6 @@ function Message({
       {to === undefined ? null : <Answered id={to} message={find(to)} />}
       <Preview source={text} onMention={(id) => onTask(id)} />
     </li>
-  );
-}
-
-function Composer({
-  id,
-  handle,
-  onSent,
-}: {
-  id: string;
-  /** For a message above to put its words in the box. */
-  handle: Ref<EditorHandle>;
-  onSent: () => void;
-}) {
-  const client = useQueryClient();
-  const [body, setBody] = useState("");
-  const send = useMutation({
-    // A picture still on its way is waited for: what is said here is not edited after.
-    mutationFn: async (typed: string) => {
-      const text = await whole(typed);
-      if (!readReply(text).text.trim())
-        throw new Error("There is nothing left to send.");
-      await postRoomMessage(id, text);
-      return text;
-    },
-    onSuccess: (text, typed) => {
-      // Only what was sent: with a picture to wait for there is time to have typed more.
-      setBody((now) => (now === typed || now === text ? "" : now));
-      onSent();
-      void client.invalidateQueries({ queryKey: qk.rooms });
-    },
-  });
-  // Something said, and not only what it is said to.
-  const ready = readReply(body).text.trim() !== "" && !send.isPending;
-  const submit = () => {
-    if (ready) send.mutate(body);
-  };
-
-  return (
-    <form
-      // Stays at the foot on a phone, where the page scrolls as one and took it away with it.
-      className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-3 pb-4 max-md:sticky max-md:bottom-0 max-md:bg-page max-md:pt-2 md:px-6 md:pt-1.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
-      <Editor
-        short
-        handle={handle}
-        label="Message"
-        value={body}
-        onChange={setBody}
-        prompt={`Message. Markdown${sendKeys() ? `; ${sendKeys()} sends` : ""}.`}
-        limits={{ assetMax: 10 << 20 }}
-        onSubmit={submit}
-      />
-      <div className="flex items-center gap-2">
-        {send.isError ? (
-          <p className="min-w-0 flex-1 text-sm text-accent">
-            {send.error.message}
-          </p>
-        ) : (
-          <span className="flex-1" />
-        )}
-        <Button type="submit" variant="solid" size="bar" disabled={!ready}>
-          Send
-        </Button>
-      </div>
-    </form>
   );
 }
 

@@ -5,6 +5,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 
@@ -18,7 +19,7 @@ function filesOf(list: FileList | null): File[] {
 }
 
 /** An image is shown; everything else is a link, because a PDF embedded in prose is a link. */
-function markdownFor(name: string, url: string, image: boolean): string {
+export function markdownFor(name: string, url: string, image: boolean): string {
   return image ? `![${name}](${url})` : `[${name}](${url})`;
 }
 
@@ -38,6 +39,8 @@ export function Editor({
   autoFocus = false,
   short = false,
   label,
+  onFiles,
+  floor,
   handle,
 }: {
   value: string;
@@ -55,6 +58,10 @@ export function Editor({
   short?: boolean;
   /** What the box is, where nothing beside it says so. */
   label?: string;
+  /** Takes the files instead, for a box that shows them beside its words rather than among them. */
+  onFiles?: (files: File[]) => void;
+  /** More along the floor of the box, after the clip. */
+  floor?: ReactNode;
   /** For a field beside it to hand it files: a paste into a task's title lands here. */
   handle?: Ref<EditorHandle>;
 }) {
@@ -89,6 +96,7 @@ export function Editor({
   };
 
   const upload = async (files: File[]) => {
+    if (onFiles) return onFiles(files);
     setError("");
     for (const file of files) {
       if (file.size > limits.assetMax) {
@@ -176,6 +184,7 @@ export function Editor({
           }}
         />
       </label>
+      {floor}
     </div>
   );
 
