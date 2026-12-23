@@ -32,6 +32,7 @@ import { Dummy, DummyLines, DummyRows } from "@app/components/Dummy";
 import { Field } from "@app/components/Field";
 import { Select } from "@app/components/Select";
 import { ApiError } from "@app/api/transport";
+import { keepLastProject } from "@app/islands/app/lastProject";
 import { PasswordDialog } from "@app/islands/app/PasswordDialog";
 import { RecoveryDialog } from "@app/islands/app/RecoveryDialog";
 import { TokenDialog } from "@app/islands/app/TokenDialog";
@@ -705,6 +706,7 @@ function Sessions() {
         // Whoever has this browser next is somebody else.
         keepDraftsOf([]);
         keepUnsentOf([]);
+        keepLastProject("");
         window.location.assign("/");
       } else client.invalidateQueries({ queryKey: qk.sessions });
     },

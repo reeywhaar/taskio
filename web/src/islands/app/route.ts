@@ -29,7 +29,8 @@ export type View = "pinned" | "todo" | "done";
 export type Filters = {
   /**
    * The project's slug, or empty for the default — the same rule as the server's, so a URL
-   * with no project in it means one place whoever reads it.
+   * with no project in it means one place whoever reads it. All but a bare / somebody has just
+   * come to, which is their last project: see arrive.
    */
   project: string;
   /** A flat and() of slugs. Anything richer came from outside and is dropped. */

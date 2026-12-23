@@ -35,6 +35,7 @@ import { BulkBar, selectAll } from "@app/islands/app/BulkBar";
 import { Elsewhere } from "@app/islands/app/Elsewhere";
 import { Access, Settings } from "@app/islands/app/Settings";
 import { Rooms } from "@app/islands/app/Rooms";
+import { useLastProject } from "@app/islands/app/lastProject";
 import {
   printAnd,
   scrollToOffset,
@@ -148,6 +149,7 @@ function List({
   const { filters, route } = location;
   const { view } = filters;
   const where = useWhere(filters.project, filters.tags);
+  useLastProject(location, onReplace);
   // Picking ends with the list: Settings and back is a fresh list, as it was when this was the
   // list's own state.
   useEffect(() => () => setSelection(null), [setSelection]);

@@ -327,7 +327,10 @@ the list's own filter, so the number and the list cannot disagree; the count sit
 query key, so whatever refreshes the list refreshes it too.
 
 The URL says `?project=` with the slug, and says nothing for the default project — the server's
-own rule, so a link with no project means one place to whoever follows it.
+own rule, so a link with no project means one place to whoever follows it. A bare `/` is the
+exception: coming to it opens the project whose list was last open in that browser, and the URL
+then says which. Only on the way in, since `/` is also the default project's own list: a reload or
+a step back stays where it was. One that is gone by then is forgotten, and `/` is the default again.
 
 A task's list is its own project's. Ids belong to the account, so a mention or a link can open a
 task in another project, and when it does the list behind it moves there too — replaced rather

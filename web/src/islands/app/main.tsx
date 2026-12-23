@@ -7,8 +7,10 @@ import "@app/main.css";
 import { Boundary } from "@app/components/Boundary";
 import { ConfirmProvider } from "@app/components/Confirm";
 import { App } from "@app/islands/app/App";
+import { arrive } from "@app/islands/app/lastProject";
 
 const client = sessionClient();
+arrive();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
