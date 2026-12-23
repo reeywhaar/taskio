@@ -30,6 +30,27 @@ vi.mock("@app/api/actions/assets", () => ({ postAssets: vi.fn() }));
 vi.mock("@app/api/actions/auth", () => ({
   getAuthMe: () => Promise.resolve({ username: "misha" }),
 }));
+vi.mock("@app/api/actions/projects", () => ({
+  getProjects: () =>
+    Promise.resolve({
+      projects: [
+        { id: "p_1", name: "Main", slug: "main", default: true },
+        { id: "p_2", name: "Garden", slug: "garden", default: false },
+      ],
+    }),
+}));
+vi.mock("@app/api/actions/groups", () => ({
+  getGroups: (project: string) =>
+    Promise.resolve({
+      groups:
+        project === "main"
+          ? [
+              { id: "g_1", name: "Kitchen", tags: ["kitchen", "repair"] },
+              { id: "g_2", name: "Books", tags: ["reading"] },
+            ]
+          : [],
+    }),
+}));
 vi.mock("@app/api/actions/tokens", () => ({
   getTokens: () => Promise.resolve({ tokens }),
   deleteTokensById: vi.fn(() => Promise.resolve()),
@@ -76,6 +97,7 @@ const room = (id: string, title: string, closed = false): Room => ({
   closed_at: closed ? 1_800_000_100 : null,
   last_at: null,
   unread: 0,
+  access: [],
 });
 
 const say = (id: number, body: string): RoomMessage => ({
@@ -128,6 +150,8 @@ const lit = () =>
 /** The number of the first message drawn. */
 const topmost = () =>
   document.querySelector<HTMLElement>("[data-message]")?.dataset.message;
+const tick = (name: string) =>
+  screen.findByRole<HTMLInputElement>("checkbox", { name });
 const pressSend = () =>
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -339,7 +363,7 @@ describe("Rooms", () => {
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Agents 0", "Rename", "Close", "Delete…"]);
+    ).toEqual(["Agents 0", "Access 0", "Rename", "Close", "Delete…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -780,5 +804,52 @@ describe("Rooms", () => {
     expect((await screen.findByLabelText("Link")).textContent).toBe(
       "https://taskio.example.com/access/xyz",
     );
+  });
+
+  it("lets a room's agents reach a project or some of its groups", async () => {
+    rooms[0]!.access = [
+      {
+        project: "main",
+        name: "Main",
+        group: { id: "g_1", name: "Kitchen", tags: ["kitchen", "repair"] },
+      },
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Access 1" }));
+    expect((await tick("Kitchen")).checked).toBe(true);
+    expect((await tick("Books")).checked).toBe(false);
+    expect((await tick("Main")).checked).toBe(false);
+
+    // A whole project has its groups in it, and what was picked of them is there again without it.
+    fireEvent.click(await tick("Main"));
+    expect((await tick("Books")).checked).toBe(true);
+    expect((await tick("Books")).disabled).toBe(true);
+    fireEvent.click(await tick("Main"));
+    expect((await tick("Kitchen")).checked).toBe(true);
+    expect((await tick("Books")).checked).toBe(false);
+
+    fireEvent.click(await tick("Garden"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(patchRoom).toHaveBeenCalledWith(PLANNING, {
+        access: [{ group: "g_1" }, { project: "garden" }],
+      }),
+    );
+  });
+
+  it("says before an agent is invited what it will reach", async () => {
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Invite agent" }),
+    );
+    expect(screen.getByText(/No access to tasks/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(
+      await screen.findByRole("checkbox", { name: "Garden" }),
+    ).toBeTruthy();
   });
 });

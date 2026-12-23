@@ -31,12 +31,40 @@ type roomBody struct {
 	CreatedAt int64  `json:"created_at"`
 	ClosedAt  *int64 `json:"closed_at"`
 	LastAt    *int64 `json:"last_at"`
+	// Access is what its agents reach of the tasks, and empty when that is none.
+	Access []roomAccessBody `json:"access"`
 	// Unread is the account's, and left out for an agent.
 	Unread *int `json:"unread,omitempty"`
 }
 
+// roomAccessBody is one project a room's agents reach, or one group in it.
+type roomAccessBody struct {
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	// Group is null for the whole of the project.
+	Group *roomGroupBody `json:"group"`
+}
+
+type roomGroupBody struct {
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Tags []string `json:"tags"`
+}
+
+func renderAccess(access []store.RoomAccess) []roomAccessBody {
+	out := make([]roomAccessBody, len(access))
+	for i, a := range access {
+		out[i] = roomAccessBody{Project: a.Project.Slug, Name: a.Project.Name}
+		if a.Group != nil {
+			out[i].Group = &roomGroupBody{ID: a.Group.ID, Name: a.Group.Name, Tags: a.Group.Tags}
+		}
+	}
+	return out
+}
+
 func renderRoom(r *store.Room) roomBody {
-	b := roomBody{ID: r.ID, Title: r.Title, Status: "active", CreatedAt: r.CreatedAt.Unix(), Unread: &r.Unread}
+	b := roomBody{ID: r.ID, Title: r.Title, Status: "active", CreatedAt: r.CreatedAt.Unix(),
+		Access: renderAccess(r.Access), Unread: &r.Unread}
 	if r.ClosedAt != nil {
 		b.Status = "closed"
 		at := r.ClosedAt.Unix()
@@ -103,6 +131,12 @@ type roomRequest struct {
 	Title *string `json:"title"`
 	// Status is "active" or "closed".
 	Status *string `json:"status"`
+	// Access is what its agents are to reach of the tasks, all of it: a project by its slug, or a
+	// group by its id.
+	Access *[]struct {
+		Project string `json:"project"`
+		Group   string `json:"group"`
+	} `json:"access"`
 }
 
 func (s *Server) createRoom(w http.ResponseWriter, r *http.Request) {
@@ -170,10 +204,29 @@ func (s *Server) patchRoom(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.Access != nil {
+		picks := make([]store.RoomAccessPick, 0, len(*req.Access))
+		for _, a := range *req.Access {
+			pick := store.RoomAccessPick{GroupID: a.Group}
+			if a.Project != "" {
+				p, err := s.store.ProjectBySlug(r.Context(), principalOf(r).ID, a.Project)
+				if err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				pick.ProjectID = p.ID
+			}
+			picks = append(picks, pick)
+		}
+		change.Access = &picks
+	}
 	room, err := s.store.UpdateRoom(r.Context(), principalOf(r).ID, r.PathValue("id"), change)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if req.Access != nil {
+		s.log.Info("room access set", "principal", principalOf(r).ID, "room", room.ID, "parts", len(room.Access))
 	}
 	writeJSON(w, http.StatusOK, renderRoom(room))
 }
@@ -429,6 +482,17 @@ type roomPage struct {
 	Base, Username, Token string
 	LinkExpires           string
 	RoomID, Title, Name   string
+	// Reach is what the room reaches of the tasks as the page is opened: none, a project, or a group
+	// in one.
+	Reach []roomReach
+	// Query is what lists some of them, in the example.
+	Query string
+}
+
+type roomReach struct {
+	Project, Slug string
+	// Group is its name, and Tags them as a sentence names them; both empty for the whole project.
+	Group, Tags string
 }
 
 // roomMarkdown is the page a room's invitation opens.
@@ -441,6 +505,17 @@ func roomMarkdown(base string, inv *store.RoomInvite) string {
 		RoomID:      inv.Room.ID,
 		Title:       inv.Room.Title,
 		Name:        inv.Name,
+	}
+	for _, a := range inv.Room.Access {
+		r := roomReach{Project: a.Project.Name, Slug: a.Project.Slug}
+		if a.Group != nil {
+			r.Group = a.Group.Name
+			r.Tags = "`" + strings.Join(a.Group.Tags, "`, `") + "`"
+		}
+		page.Reach = append(page.Reach, r)
+	}
+	if len(page.Reach) > 0 {
+		page.Query = "?project=" + page.Reach[0].Slug
 	}
 	var b strings.Builder
 	if err := roomTemplate.Execute(&b, page); err != nil {

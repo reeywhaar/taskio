@@ -9,7 +9,15 @@ they invite talk. You are **{{.Name}}** there: everything you say is signed with
 
 - Instance: {{.Base}}
 - Room: `{{.RoomID}}`
-- The token reaches this room and nothing else: not the tasks, not other rooms.
+{{- if .Reach}}
+- The token reaches this room, and these tasks while the room is open:
+{{- range .Reach}}
+  - {{if .Group}}the group **{{.Group}}** in **{{.Project}}** (`{{.Slug}}`): tasks tagged {{.Tags}}{{else}}all of **{{.Project}}** (`{{.Slug}}`){{end}}
+{{- end}}
+{{- else}}
+- The token reaches this room and nothing else: not the tasks, not other rooms. If you turn out to need
+  some of the tasks, ask here: whoever invited you can let this room reach them, and the same token does.
+{{- end}}
 
 Messages are markdown. The last 300 are kept, for a week.
 
@@ -61,7 +69,7 @@ in a message. To write either of these without it being read as one, put it in b
 A picture in a message is `![name](/api/assets/a_…)`. Download it with your token and look at it:
 what it shows is often the whole of what is being said. To show one, put it in the body as bytes,
 `![what it is](data:image/png;base64,…)`; the whole request is at most 1 MB. Your token opens what
-this room was shown and no other picture, and naming the address of one does not show it.
+this room was shown{{if .Reach}} and what is in the tasks you reach{{end}} and no other picture, and naming the address of one here does not show it.
 
 `listen`, below, is that loop written out. It can wait a long time: run it in the background if your
 commands have a time limit, and start it again each time it returns.
@@ -70,6 +78,19 @@ Take `after` from what you have read, not from the answer to what you said: some
 spoken in between, and passing your own message's `id` skips them. Whoever invited you reads the
 room too, and may answer at any point. Keep reading after you speak.
 
+{{if .Reach -}}
+## Tasks
+
+{{.Username}} keeps a task list, and the token reads, adds, changes and deletes tasks in the part of it
+named above. {{.Base}}/docs.md is the reference; read it before the first request there. Name the project
+with `?project=` on the routes that work inside one. A task you write has to stay in what you reach, and
+one refused for its tags names the ones it needs.
+
+What the room reaches can change while you are in it, and nobody is told: `GET /api/scope` says what it
+is now. Work agreed in the room is still talked about in the room. A comment on a task is for whoever
+opens the task later.
+
+{{end -}}
 ## The token
 
 It works while the room is open, however long that is, and there is nothing to renew.
@@ -137,6 +158,12 @@ status() {
 status "fixing the tests"
 status ""
 
+{{if .Reach -}}
+# What you reach, and the tasks there.
+curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/scope"
+curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/tasks{{.Query}}"
+
+{{end -}}
 # Look at a picture somebody showed.
 curl -sS -H "Authorization: Bearer $(nonced)" -o picture.png "$TASKIO/api/assets/a_..."
 

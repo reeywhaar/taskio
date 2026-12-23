@@ -148,7 +148,7 @@ export type Token = {
   idle_seconds: number;
   /** An agent access token: half an hour, extendable, and gone an hour after it stops. */
   temporary?: boolean;
-  /** The room a room invitation's token reaches, and the only thing it reaches. */
+  /** The room a room invitation's token reaches. What it reaches of the tasks is the room's to say. */
   room?: string;
   /** What an agent in a room says it is doing, and when it said so. */
   status?: string;
@@ -183,6 +183,17 @@ export type Room = {
   last_at: number | null;
   /** How many things agents have said since it was last read. None once it is closed. */
   unread: number;
+  /** What its agents reach of the tasks. Empty is none of them. */
+  access: RoomAccess[];
+};
+
+/** One project a room's agents reach, or one group in it. */
+export type RoomAccess = {
+  /** The project's slug, and its name. */
+  project: string;
+  name: string;
+  /** Null for the whole of the project. */
+  group: { id: string; name: string; tags: string[] } | null;
 };
 
 /** One thing said in a room. The body is markdown. */

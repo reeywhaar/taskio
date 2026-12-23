@@ -128,9 +128,11 @@ type scopeEntry struct {
 	// Scope is the filter confining the token here, or empty for all of it.
 	Scope string `json:"scope"`
 	// Requires is the tags a task written here has to carry, and Match whether it needs "all"
-	// of them or "any" one. Both empty when it needs none.
+	// of them or "any" one, or every tag of "one" of Groups. Both empty when it needs none.
 	Requires []string `json:"requires"`
 	Match    string   `json:"match"`
+	// Groups is the tags of each group a room reaches here, when it reaches several.
+	Groups [][]string `json:"groups,omitempty"`
 	// Deleted is a project the token still names and that no longer exists. Asking for it is
 	// answered 410.
 	Deleted bool `json:"deleted,omitempty"`
@@ -138,7 +140,8 @@ type scopeEntry struct {
 
 // getScope is what this credential reaches and what everything it writes must carry, project
 // by project, so an agent can ask instead of finding out from a refusal. A session reaches
-// every project, confined in none.
+// every project, confined in none. A room's token is answered too when its room reaches no task,
+// with an empty list: it is how an agent finds out whether that has changed.
 func (s *Server) getScope(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	principal := principalOf(r).ID
@@ -161,6 +164,9 @@ func (s *Server) getScope(w http.ResponseWriter, r *http.Request) {
 			e.Match = "all"
 			if scope.Op == filter.Or {
 				e.Match = "any"
+			}
+			if e.Groups = store.GroupsOf(scope); e.Groups != nil {
+				e.Match = "one"
 			}
 		}
 		out = append(out, e)

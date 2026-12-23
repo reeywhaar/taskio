@@ -44,6 +44,7 @@ import {
 } from "@app/components/icons/Icon";
 import type { EditorHandle } from "@app/islands/app/Editor";
 import { Preview } from "@app/islands/app/Preview";
+import { reaches, RoomAccessDialog } from "@app/islands/app/RoomAccess";
 import { Composer } from "@app/islands/app/RoomComposer";
 import { useTalk } from "@app/islands/app/talk";
 import { firstPicture } from "@app/islands/app/TaskRow";
@@ -350,6 +351,7 @@ function RoomView({
   const [listing, setListing] = useState(false);
   const agents = useAgents(id);
   const [renaming, setRenaming] = useState(false);
+  const [giving, setGiving] = useState(false);
 
   const { status, remove, askRemove } = useChanges(id, room?.title, onBack);
 
@@ -607,6 +609,20 @@ function RoomView({
                           </span>
                         </MenuItem>
                       )}
+                      {closed ? null : (
+                        <MenuItem
+                          aria-haspopup="dialog"
+                          onClick={() => {
+                            close();
+                            setGiving(true);
+                          }}
+                        >
+                          Access{" "}
+                          <span className="text-faint tabular-nums">
+                            {room.access.length}
+                          </span>
+                        </MenuItem>
+                      )}
                       <MenuItem
                         onClick={() => {
                           close();
@@ -639,6 +655,27 @@ function RoomView({
                 </Menu>
               </div>
               <div className="flex shrink-0 items-center gap-2 max-md:hidden @beside:col-span-2 @beside:row-start-4 @beside:pt-3 @beside:*:flex-1">
+                {/* How many of what it reaches, as the menu counts the agents: none is said by no
+                    number, and is what a room begins with. */}
+                {closed ? null : (
+                  <Button
+                    size="compact"
+                    aria-haspopup="dialog"
+                    title={
+                      room.access.length
+                        ? `Access to tasks: ${reaches(room.access)}`
+                        : "No access to tasks"
+                    }
+                    onClick={() => setGiving(true)}
+                  >
+                    Access{" "}
+                    {room.access.length ? (
+                      <span className="text-faint tabular-nums">
+                        {room.access.length}
+                      </span>
+                    ) : null}
+                  </Button>
+                )}
                 <Button
                   size="compact"
                   disabled={status.isPending}
@@ -786,6 +823,14 @@ function RoomView({
             room={room}
             open={inviting}
             onClose={() => setInviting(false)}
+            onAccess={() => setGiving(true)}
+          />
+          {/* After the invitation, which it opens over. */}
+          <RoomAccessDialog
+            room={room}
+            agents={agents.length}
+            open={giving && !closed}
+            onClose={() => setGiving(false)}
           />
           <TitleDialog
             room={room}
@@ -1298,10 +1343,13 @@ function InviteDialog({
   room,
   open,
   onClose,
+  onAccess,
 }: {
   room: Room;
   open: boolean;
   onClose: () => void;
+  /** Opens what the room reaches of the tasks. */
+  onAccess: () => void;
 }) {
   const client = useQueryClient();
   const [name, setName] = useState("");
@@ -1407,6 +1455,16 @@ function InviteDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
+          {/* Before it is let in, which is when it matters what it will find: the page it opens says
+              the same. */}
+          <p className="mt-3 text-sm text-muted">
+            {room.access.length
+              ? `Access to tasks: ${reaches(room.access)}.`
+              : "No access to tasks."}{" "}
+            <Button variant="link" className="underline" onClick={onAccess}>
+              Change
+            </Button>
+          </p>
           {make.isError ? (
             <p className="mt-2 text-sm text-accent">{make.error.message}</p>
           ) : null}

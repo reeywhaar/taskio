@@ -160,7 +160,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, docs *
 	s.handleAgent("POST /api/assets", s.requireAuth(s.putAsset))
 	s.handleAgent("GET /api/assets/{id}", s.requireEither(s.getAsset))
 
-	s.handleAgent("GET /api/scope", s.requireAuth(s.getScope))
+	s.handleAgent("GET /api/scope", s.requireEither(s.getScope))
 
 	// Rooms: the account reads, says, makes and closes; an invited agent reads and says, in its
 	// own room only.

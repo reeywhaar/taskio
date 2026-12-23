@@ -56,6 +56,8 @@ type Room struct {
 	// Unread is how many things agents have said since the account last read it. None in a closed
 	// room, where nothing is waiting to be answered.
 	Unread int
+	// Access is what its agents reach of the tasks. None is no tasks, only the room.
+	Access []RoomAccess
 }
 
 // Closed reports whether nothing more can be said in it.
@@ -172,7 +174,17 @@ func (s *Store) Rooms(ctx context.Context, principalID string) ([]*Room, error) 
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	access, err := s.roomAccess(ctx, principalID, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range out {
+		r.Access = access[r.ID]
+	}
+	return out, nil
 }
 
 // Room is one of the account's rooms.
@@ -186,6 +198,11 @@ func (s *Store) Room(ctx context.Context, principalID, id string) (*Room, error)
 	if err != nil {
 		return nil, fmt.Errorf("room: %w", err)
 	}
+	access, err := s.roomAccess(ctx, principalID, id)
+	if err != nil {
+		return nil, err
+	}
+	r.Access = access[id]
 	return r, nil
 }
 
@@ -194,9 +211,12 @@ type RoomChange struct {
 	Title *string
 	// Closed closes the room, or opens it again.
 	Closed *bool
+	// Access replaces what its agents reach of the tasks. Empty is none of them.
+	Access *[]RoomAccessPick
 }
 
-// UpdateRoom renames a room, or closes it or opens it again. Closing keeps what was said, for
+// UpdateRoom renames a room, gives its agents tasks to reach, or closes it or opens it again. What
+// they reach is asked on each of their requests, so a change is theirs from the next one. Closing keeps what was said, for
 // RoomClosedTTL, and shuts out the agents invited to it; opening again stops that clock and lets
 // them back in.
 func (s *Store) UpdateRoom(ctx context.Context, principalID, id string, change RoomChange) (*Room, error) {
@@ -222,9 +242,28 @@ func (s *Store) UpdateRoom(ctx context.Context, principalID, id string, change R
 	if r.ClosedAt != nil {
 		closed = unix(*r.ClosedAt)
 	}
-	if _, err := s.writer.ExecContext(ctx,
+	var access []RoomAccessPick
+	if change.Access != nil {
+		if access, err = s.cleanAccess(ctx, principalID, *change.Access); err != nil {
+			return nil, err
+		}
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE rooms SET title = ?, closed_at = ? WHERE principal_id = ? AND id = ?`,
 		r.Title, closed, principalID, id); err != nil {
+		return nil, fmt.Errorf("update room: %w", err)
+	}
+	if change.Access != nil {
+		if err := writeAccess(ctx, tx, id, access); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("update room: %w", err)
 	}
 	s.notify(principalID)

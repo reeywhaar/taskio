@@ -68,7 +68,9 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 		want         int
 	}{
 		{"GET", "/api/tasks", http.StatusForbidden},
-		{"GET", "/api/scope", http.StatusForbidden},
+		{"POST", "/api/tasks", http.StatusForbidden},
+		{"POST", "/api/tasks/bulk/delete", http.StatusForbidden},
+		{"GET", "/api/tags", http.StatusForbidden},
 		{"GET", "/api/rooms/" + other + "/messages", http.StatusNotFound},
 		{"GET", "/api/rooms", http.StatusUnauthorized},
 		{"POST", "/api/rooms/" + room + "/invites", http.StatusUnauthorized},
@@ -78,6 +80,10 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 		if r := a.do(tc.method, tc.path, `{}`); r.StatusCode != tc.want {
 			t.Errorf("%s %s with the room's token = %s, want %d", tc.method, tc.path, r.Status, tc.want)
 		}
+	}
+
+	if got := a.json(a.do("GET", "/api/scope", ""))["projects"].([]any); len(got) != 0 {
+		t.Errorf("what it reaches = %v, want nothing", got)
 	}
 
 	// A token for tasks reaches no room.
@@ -594,5 +600,201 @@ func TestARoomCountsWhatIsUnread(t *testing.T) {
 	}
 	if r := c.do("POST", "/api/rooms/rm_none/read", `{"to":1}`); r.StatusCode != http.StatusNotFound {
 		t.Errorf("a room that is not there = %s, want 404", r.Status)
+	}
+}
+
+// What a room reaches is a list on the room, and every agent in it has it from its next request: a
+// group's tasks and no others, by the group's tags as they are now, until it is taken away.
+func TestARoomLetsItsAgentsReachTasks(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	c.project(`{"name":"Garden"}`)
+	task := func(query, body string) string {
+		t.Helper()
+		id, _ := c.json(c.do("POST", "/api/tasks"+query, body))["id"].(string)
+		if id == "" {
+			t.Fatalf("no task from %s", body)
+		}
+		return id
+	}
+	tap := task("", `{"title":"Kitchen tap","tags":["kitchen","repair"]}`)
+	shelf := task("", `{"title":"Shelf","tags":["repair"]}`)
+	beds := task("?project=garden", `{"title":"Beds"}`)
+	group := func(body string) string {
+		t.Helper()
+		id, _ := c.json(c.do("POST", "/api/groups", body))["id"].(string)
+		return id
+	}
+	kitchen := group(`{"name":"Kitchen","tags":["kitchen","repair"]}`)
+	books := group(`{"name":"Books","tags":["reading"]}`)
+
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	other, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Elsewhere"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	_, elsewhere := invite(t, s, c, other, "planner")
+	give := func(access string) map[string]any {
+		t.Helper()
+		r := c.do("PATCH", "/api/rooms/"+room, `{"access":`+access+`}`)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("giving %s = %s: %s", access, r.Status, mustRead(r))
+		}
+		return c.json(r)
+	}
+	titles := func(a *agent, query string) string {
+		t.Helper()
+		r := a.do("GET", "/api/tasks"+query, "")
+		if r.StatusCode != http.StatusOK {
+			return r.Status
+		}
+		var out []string
+		for _, each := range a.json(r)["tasks"].([]any) {
+			out = append(out, each.(map[string]any)["title"].(string))
+		}
+		return strings.Join(out, ", ")
+	}
+
+	// One group: its tasks and no others, and what is written stays in it.
+	got := give(`[{"group":"` + kitchen + `"}]`)["access"].([]any)
+	if len(got) != 1 || got[0].(map[string]any)["group"].(map[string]any)["name"] != "Kitchen" {
+		t.Errorf("the room says it reaches %v", got)
+	}
+	if got := titles(a, ""); got != "Kitchen tap" {
+		t.Errorf("tasks = %s", got)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", "/api/tasks/" + tap, "", http.StatusOK},
+		{"GET", "/api/tasks/" + shelf, "", http.StatusForbidden},
+		{"POST", "/api/tasks/" + shelf + "/done", "", http.StatusForbidden},
+		{"DELETE", "/api/tasks/" + beds, "", http.StatusForbidden},
+		{"POST", "/api/tasks/bulk/delete", `{"ids":["` + shelf + `"]}`, http.StatusNotFound},
+		{"GET", "/api/tasks?project=garden", "", http.StatusForbidden},
+		{"POST", "/api/tasks", `{"title":"Oven","tags":["kitchen"]}`, http.StatusBadRequest},
+		{"POST", "/api/tasks", `{"title":"Oven","tags":["kitchen","repair"]}`, http.StatusCreated},
+		{"PATCH", "/api/tasks/" + tap, `{"tags":["repair"]}`, http.StatusBadRequest},
+		{"PATCH", "/api/tags/kitchen", `{"slug":"cooking"}`, http.StatusForbidden},
+		{"GET", "/api/projects", "", http.StatusUnauthorized},
+		{"GET", "/api/groups", "", http.StatusUnauthorized},
+		{"PATCH", "/api/rooms/" + room, `{"access":[{"project":"garden"}]}`, http.StatusUnauthorized},
+	} {
+		if r := a.do(tc.method, tc.path, tc.body); r.StatusCode != tc.want {
+			t.Errorf("%s %s %s = %s, want %d", tc.method, tc.path, tc.body, r.Status, tc.want)
+		}
+	}
+	if m := a.json(a.do("POST", "/api/tasks/"+tap+"/comments", `{"body":"New washers."}`)); m["token"] != "builder" {
+		t.Errorf("a comment is by way of %v, want builder", m["token"])
+	}
+	if got := titles(elsewhere, ""); !strings.HasPrefix(got, "403") {
+		t.Errorf("the other room's agent reads %s, want 403", got)
+	}
+
+	// Several: any one of them, whole. Half of one group and none of another is not enough.
+	give(`[{"group":"` + kitchen + `"},{"group":"` + books + `"},{"project":"garden"}]`)
+	scope := a.json(a.do("GET", "/api/scope", ""))["projects"].([]any)
+	if len(scope) != 2 {
+		t.Fatalf("scope = %v", scope)
+	}
+	main := scope[0].(map[string]any)
+	if main["scope"] != "or(reading,and(kitchen,repair))" && main["scope"] != "or(and(kitchen,repair),reading)" ||
+		main["match"] != "one" || len(main["groups"].([]any)) != 2 {
+		t.Errorf("scope of main = %v", main)
+	}
+	refused := a.do("POST", "/api/tasks?project=main", `{"title":"Oven","tags":["kitchen"]}`)
+	if said := string(mustRead(refused)); refused.StatusCode != http.StatusBadRequest || !strings.Contains(said, "kitchen and repair, or reading") {
+		t.Errorf("half of a group's tags = %s: %s", refused.Status, said)
+	}
+	if r := a.do("POST", "/api/tasks?project=main", `{"title":"Read","tags":["reading"]}`); r.StatusCode != http.StatusCreated {
+		t.Errorf("a whole group's tags = %s: %s", r.Status, mustRead(r))
+	}
+	if got := titles(a, "?project=garden"); got != "Beds" {
+		t.Errorf("the garden = %s", got)
+	}
+
+	// The group as it is now, and gone with it: with no tasks left to reach, not every one of them.
+	give(`[{"group":"` + kitchen + `"}]`)
+	c.do("PATCH", "/api/groups/"+kitchen, `{"name":"Kitchen","tags":["reading"]}`)
+	if got := titles(a, ""); got != "Read" {
+		t.Errorf("tasks once the group is other tags = %s", got)
+	}
+	c.do("DELETE", "/api/groups/"+kitchen, "")
+	if got := titles(a, ""); !strings.HasPrefix(got, "403") {
+		t.Errorf("tasks once the group is deleted = %s, want 403", got)
+	}
+
+	// A whole project takes its groups in. The page says what there is, and the end of the room is
+	// the end of it.
+	if got := give(`[{"group":"` + books + `"},{"project":"main"},{"project":"main"}]`)["access"].([]any); len(got) != 1 {
+		t.Errorf("a project and its group = %v, want the project", got)
+	}
+	if r := a.do("GET", "/api/tasks/"+shelf, ""); r.StatusCode != http.StatusOK {
+		t.Errorf("a task of the whole project = %s", r.Status)
+	}
+	page, _ := invite(t, s, c, room, "fitter")
+	for _, want := range []string{"all of **Main** (`main`)", "## Tasks", "/api/tasks?project=main"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page does not say %q", want)
+		}
+	}
+	c.do("PATCH", "/api/rooms/"+room, `{"status":"closed"}`)
+	if got := titles(a, ""); !strings.HasPrefix(got, "410") {
+		t.Errorf("tasks once the room is closed = %s, want 410", got)
+	}
+	c.do("PATCH", "/api/rooms/"+room, `{"status":"active"}`)
+	if r := a.do("GET", "/api/tasks/"+shelf, ""); r.StatusCode != http.StatusOK {
+		t.Errorf("once it is open again = %s", r.Status)
+	}
+	give(`[]`)
+	if got := titles(a, ""); !strings.HasPrefix(got, "403") {
+		t.Errorf("tasks once they are taken away = %s, want 403", got)
+	}
+
+	for _, bad := range []string{
+		`[{}]`, `[{"project":"main","group":"` + books + `"}]`, `[{"project":"nowhere"}]`, `[{"group":"g_nobody"}]`,
+	} {
+		if r := c.do("PATCH", "/api/rooms/"+room, `{"access":`+bad+`}`); r.StatusCode < 400 || r.StatusCode > 499 {
+			t.Errorf("giving %s = %s, want refused", bad, r.Status)
+		}
+	}
+}
+
+// A picture in a task the room reaches is opened as one shown in the room is, and one in a task it
+// does not reach is not.
+func TestARoomsAgentOpensWhatItsTasksShow(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	me, _ := c.json(c.do("GET", "/api/auth/me", ""))["id"].(string)
+	put := func(dot string) string {
+		t.Helper()
+		raw, err := base64.StdEncoding.DecodeString(dot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		asset, err := st.PutAsset(context.Background(), me, "image/png", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return asset.URL()
+	}
+	near := put("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==")
+	far := put("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+	tap, _ := c.json(c.do("POST", "/api/tasks", `{"title":"Kitchen tap","tags":["kitchen"]}`))["id"].(string)
+	c.do("POST", "/api/tasks/"+tap+"/comments", `{"body":"![x](`+near+`)"}`)
+	c.do("POST", "/api/tasks", `{"title":"Shelf","description":"![x](`+far+`)"}`)
+	kitchen, _ := c.json(c.do("POST", "/api/groups", `{"name":"Kitchen","tags":["kitchen"]}`))["id"].(string)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+
+	open := func(url string) int { return a.do("GET", url, "").StatusCode }
+	if open(near) != http.StatusNotFound {
+		t.Error("a task's picture opens in a room that reaches no tasks")
+	}
+	c.do("PATCH", "/api/rooms/"+room, `{"access":[{"group":"`+kitchen+`"}]}`)
+	if got := open(near); got != http.StatusOK {
+		t.Errorf("a picture in a task it reaches = %d", got)
+	}
+	if got := open(far); got != http.StatusNotFound {
+		t.Errorf("a picture in a task it does not reach = %d, want 404", got)
 	}
 }

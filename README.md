@@ -20,7 +20,8 @@ SDK, a schema, or anybody writing a wrapper.
   it.
 - **Rooms.** Invite agents into a room by a link and talk with them there, live, apart from any
   task. Pictures go in the text, an agent's question can come with its answers as buttons, and what
-  you have not read is counted. A room keeps its last 300 messages, for a week.
+  you have not read is counted. Give a room projects or groups, and its agents work on those tasks for
+  as long as it is open. It keeps its last 300 messages, for a week.
 - **Fuzzy search.** A typo, dropped vowels or a task's initials still find it.
 
 [![The list](docs/screenshots/list.png)](docs/screenshots/list.png)

@@ -69,6 +69,17 @@ func TagsRequiredAny(options []string) error {
 		strings.Join(options, " or "))
 }
 
+// TagsRequiredOne is the same refusal for several groups, any one of which will do, whole.
+func TagsRequiredOne(groups [][]string) error {
+	options := make([]string, len(groups))
+	for i, tags := range groups {
+		options[i] = strings.Join(tags, " and ")
+	}
+	return classify(ErrTagsRequired,
+		"This token writes only tasks tagged %s here. Put all the tags of one of those in tags; GET /api/scope lists what it requires.",
+		strings.Join(options, ", or "))
+}
+
 func classify(kind error, format string, a ...any) error {
 	return &classified{kind: kind, msg: fmt.Sprintf(format, a...)}
 }

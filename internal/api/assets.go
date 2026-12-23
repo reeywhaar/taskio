@@ -79,11 +79,14 @@ func (s *Server) imagesIn(r *http.Request, texts []string) (map[string]imageBody
 // and everything else is handed over as a download, because a browser that decides for itself
 // what a .txt is has to be told not to.
 //
-// A room's token opens what its room was shown and nothing else, and is told of anything else what
-// it would be of a picture that does not exist.
+// A room's token opens what its room was shown and what is in the tasks its room reaches, and is told
+// of anything else what it would be of a picture that does not exist.
 func (s *Server) getAsset(w http.ResponseWriter, r *http.Request) {
 	if tok := tokenOf(r); tok != nil && tok.RoomID != "" {
 		shown, err := s.store.RoomShows(r.Context(), tok.RoomID, r.PathValue("id"))
+		if err == nil && !shown {
+			shown, err = s.store.TasksShow(r.Context(), principalOf(r).ID, reachOf(r), r.PathValue("id"))
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return

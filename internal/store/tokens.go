@@ -67,10 +67,10 @@ type Token struct {
 	// Temporary is an access link's: a half-hour token whose making, changing and going are not
 	// changes a backup is sent for.
 	Temporary bool
-	// RoomID is the room a room invitation's token reaches, and the only thing it reaches: it
-	// lists no projects, which for any other token would be every one of them, so the task
-	// routes refuse it outright. It has no expiry: it works while the room is active, which the
-	// room's routes check.
+	// RoomID is the room a room invitation's token reaches. It lists no projects of its own, which
+	// for any other token would be every one of them: what it reaches of the tasks is its room's to
+	// say, see RoomReach, and is none until the room says so. It has no expiry: it works while the
+	// room is active, which is checked on every request.
 	RoomID string
 	// Status is what an agent in a room says it is doing, and StatusAt when it said so. Empty when
 	// it has said nothing, or nothing lately: see StatusTTL.
@@ -112,8 +112,12 @@ type TokenProject struct {
 }
 
 // Reach is what the token may touch: each project it reaches, with its scope parsed. A token
-// with no rows reaches every project the account has, now and later, which is a nil Reach.
+// with no rows reaches every project the account has, now and later, which is a nil Reach. Not so a
+// room's, which has none either: by itself it reaches no task, and RoomReach is what it does.
 func (t *Token) Reach() (Reach, error) {
+	if t.RoomID != "" {
+		return Reach{}, nil
+	}
 	if len(t.Projects) == 0 {
 		return nil, nil
 	}
@@ -406,9 +410,9 @@ func (s *Store) UpdateToken(ctx context.Context, principalID, id string, change 
 	}
 	rowsChanged := false
 	if change.Projects != nil && tok.RoomID != "" {
-		// A room's token reaches its room. Given projects it would reach those as well, and given
-		// none it would read, to anything that did not check, as every project there is.
-		return nil, Invalid("A room's token reaches its room and nothing else.")
+		// Its room says what it reaches, for every agent in it at once. A list of its own would be a
+		// second answer, and none would read, to anything that did not check, as every project there is.
+		return nil, Invalid("What a room's token reaches is set on its room.")
 	}
 	if change.Projects != nil {
 		rows, err := s.cleanRows(ctx, principalID, *change.Projects)

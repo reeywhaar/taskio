@@ -456,3 +456,90 @@ func pngOf(t *testing.T, shade byte) []byte {
 	}
 	return b.Bytes()
 }
+
+// A room reaches what its groups and projects are, wherever they go, and a room with nothing left
+// reaches nothing: an empty reach and never a missing one, which is everything.
+func TestWhatARoomReachesFollowsItsGroups(t *testing.T) {
+	st, p, main, _ := accessFixture(t)
+	ctx := context.Background()
+	garden, err := st.CreateProject(ctx, p.ID, "Garden", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beds, err := st.CreateGroup(ctx, p.ID, garden.ID, "Beds", []string{"beds"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	reach := func() Reach {
+		t.Helper()
+		got, err := st.RoomReach(ctx, r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil {
+			t.Fatal("a room's reach is missing, which is every task there is")
+		}
+		return got
+	}
+	if got := reach(); len(got) != 0 {
+		t.Fatalf("a new room reaches %v", got)
+	}
+
+	if _, err := st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Access: &[]RoomAccessPick{{GroupID: beds.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := reach(); got.Reaches(main) || got.Scope(garden.ID) == nil {
+		t.Errorf("reaches %v, want the garden's group", got)
+	}
+	// Renamed, the room still reaches what it did: only what it is given changes that.
+	title := "Plans"
+	if _, err := st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateGroup(ctx, p.ID, beds.ID, "Beds", []string{"beds"}, "", main); err != nil {
+		t.Fatal(err)
+	}
+	if got := reach(); got.Reaches(garden.ID) || got.Scope(main) == nil {
+		t.Errorf("once the group is moved it reaches %v, want the main project's group", got)
+	}
+
+	if _, err := st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Access: &[]RoomAccessPick{{ProjectID: garden.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := reach(); !got.Reaches(garden.ID) || got.Scope(garden.ID) != nil {
+		t.Errorf("reaches %v, want all of the garden", got)
+	}
+	if err := st.DeleteProject(ctx, p.ID, garden.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := reach(); len(got) != 0 {
+		t.Errorf("once the project is deleted it reaches %v", got)
+	}
+
+	// Somebody else's is not there to be given.
+	other, err := st.CreatePrincipal(ctx, "robin", "a good password", RoleUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := st.DefaultProject(ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Access: &[]RoomAccessPick{{ProjectID: theirs.ID}}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("giving somebody else's project = %v, want not found", err)
+	}
+
+	// Nor does its token, asked by itself, say everything.
+	_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := st.AuthenticateToken(ctx, inv.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tok.Reach(); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("its token by itself reaches %v, %v", got, err)
+	}
+}

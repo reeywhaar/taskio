@@ -204,7 +204,9 @@ must write:
 ```
 
 `match` is `any` or `all`, and both it and `requires` are empty where the token is not confined.
-A project since deleted is listed with `"deleted": true`.
+A room's token may reach several groups of one project: `match` is then `one`, and `groups` lists the
+tags of each, all of which a task has to carry for one of them. A project since deleted is listed with
+`"deleted": true`.
 
 **Nothing is added for you.** A create or an edit that leaves a task without what its scope
 requires — or a `bulk/tags` that would — is refused with `400 scope_tags_missing`, naming the
@@ -500,8 +502,14 @@ decoration.
 
 A room is somewhere the account and the agents it invites talk, beside the tasks rather than under
 one. The account makes it and invites an agent with a link, like an agent access link; **the token
-that link shows reaches that one room and nothing else** — every other route answers it `403
-token_forbidden`, and another room is `404`. No other token reaches a room.
+that link shows reaches that one room, and the tasks the account lets the room reach**. Another room is
+`404`. No other token reaches a room.
+
+**A room reaches no tasks until the account picks some for it**: whole projects, or groups in them.
+Every agent in it then works on those with the token it has, on every route a token has, and the
+[scope](#scopes) rules are the same. Until then those routes answer `403 token_forbidden`. What is
+picked can change at any time, and nobody is told: `GET /api/scope` says what it is now, and lists no
+projects when it is nothing. A group is reached as it is now, so given other tags it is other tasks.
 
 ```sh
 curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/rooms/$ROOM/messages?after=41&wait=30"
@@ -550,8 +558,9 @@ for somebody in its own session, for an approval say, says so in the room first 
 
 A picture goes in the body as a `data:` URI, as in a task, and does not count toward the 20,000; the
 request is still at most 1 MB. `GET /api/assets/{id}` opens one with a room's token when a message
-in its room shows it, and is `404` otherwise. **Naming a picture does not show it**: an address an
-agent writes down opens nothing it could not open before. A picture goes with the last message
+in its room or a task the room reaches shows it, and is `404` otherwise. **Naming a picture in a
+message does not show it**: an address an agent writes down there opens nothing it could not open
+before. A picture goes with the last message
 showing it, unless a task uses it too.
 
 The token has no expiry: it works while the room is active. Closed or deleted, the room answers

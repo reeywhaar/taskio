@@ -344,19 +344,18 @@ func (r Reach) Requires(projectID string) []string {
 }
 
 // check is whether a task written into a project carries what this reach requires there: every
-// tag of an and(), and at least one of an or() — several tags picked for a token mean any of
-// them. Nothing is added for the writer; the refusal names what would do.
+// tag of an and(), at least one of an or() — several tags picked for a token mean any of them —
+// and for a room given several groups, every tag of one of those. Nothing is added for the writer;
+// the refusal names what would do.
 func (r Reach) check(projectID string, tags []string) error {
 	scope := r.Scope(projectID)
-	if scope == nil {
+	if filter.Match(scope, tags) {
 		return nil
 	}
 	need := filter.Slugs(scope)
 	if scope.Op == filter.Or {
-		for _, slug := range need {
-			if contains(tags, slug) {
-				return nil
-			}
+		if !isFlat(scope) {
+			return TagsRequiredOne(GroupsOf(scope))
 		}
 		return TagsRequiredAny(need)
 	}
@@ -370,6 +369,19 @@ func (r Reach) check(projectID string, tags []string) error {
 		return TagsRequired(missing)
 	}
 	return nil
+}
+
+// GroupsOf is the tags of each group a room's scope is made of, or nil for a scope that is flat, as
+// every token's own is.
+func GroupsOf(scope *filter.Node) [][]string {
+	if scope == nil || isFlat(scope) {
+		return nil
+	}
+	out := make([][]string, len(scope.Args))
+	for i, group := range scope.Args {
+		out[i] = filter.Slugs(group)
+	}
+	return out
 }
 
 func contains(list []string, s string) bool {

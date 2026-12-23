@@ -151,8 +151,8 @@ func (s *Server) requireSession(next http.HandlerFunc) http.Handler {
 // identity per request, decided by one rule, before any handler runs. Without that, a
 // cross-site post from a page somebody is signed in to could be reclassified by a stray header.
 //
-// A room's token is refused here: it lists no projects, which for any other token is every one
-// of them, and it reaches its room and nothing else. See requireRoom.
+// A room's token is refused here while its room reaches no task. Once the room is given some, its
+// agents work on those as any other token does on its own.
 func (s *Server) requireAuth(next http.HandlerFunc) http.Handler {
 	return s.authed(next, taskRoute)
 }
@@ -164,9 +164,9 @@ func (s *Server) requireRoom(next http.HandlerFunc) http.Handler {
 	return s.authed(next, roomRoute)
 }
 
-// requireEither admits what either of those does, for the one thing a task and a room both have: a
-// picture. A room's token arrives with nothing said about what it may reach here, so the handler
-// has to ask.
+// requireEither admits what either of those does, for what a room's token may ask whatever its room
+// reaches: a picture, which a room has as well as a task, and what it reaches. A room's token arrives
+// here with a reach that may be empty, so the handler has to look.
 func (s *Server) requireEither(next http.HandlerFunc) http.Handler {
 	return s.authed(next, eitherRoute)
 }
@@ -224,9 +224,6 @@ func (s *Server) authed(next http.HandlerFunc, kind routeKind) http.Handler {
 			return
 		}
 		switch {
-		case kind == taskRoute && tok.RoomID != "":
-			refuse(w, http.StatusForbidden, CodeForbidden, "That token is a room's, and reaches the room and nothing else.")
-			return
 		case kind == roomRoute && tok.RoomID == "":
 			refuse(w, http.StatusForbidden, CodeForbidden, "That token reaches no room. A room gives an agent its own when it is invited.")
 			return
@@ -240,8 +237,16 @@ func (s *Server) authed(next http.HandlerFunc, kind routeKind) http.Handler {
 			return
 		}
 		reach, err := tok.Reach()
+		if tok.RoomID != "" && kind != roomRoute {
+			reach, err = s.store.RoomReach(r.Context(), tok.RoomID)
+		}
 		if err != nil {
 			s.fail(w, r, err)
+			return
+		}
+		if tok.RoomID != "" && kind == taskRoute && len(reach) == 0 {
+			refuse(w, http.StatusForbidden, CodeForbidden,
+				"This room reaches no tasks. Whoever invited you can let it, under Access in the room.")
 			return
 		}
 

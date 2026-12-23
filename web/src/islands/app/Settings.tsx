@@ -522,6 +522,18 @@ export function Tokens() {
                   every project
                 </span>
               ) : null}
+              {/* And what the room lets it reach, if anything. */}
+              {(
+                rooms.data?.rooms.find((r) => r.id === token.room)?.access ?? []
+              ).map((part) => (
+                <span
+                  key={part.group?.id ?? part.project}
+                  className="rounded-full bg-shade px-2 py-0.5 text-xs text-muted"
+                >
+                  {part.name}
+                  {part.group ? ` · ${part.group.name}` : ""}
+                </span>
+              ))}
               {token.projects.map((row) => (
                 <span
                   key={row.project}

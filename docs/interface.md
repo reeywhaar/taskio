@@ -414,15 +414,27 @@ The account makes a room by its title and invites agents into it.
 **An invitation is agent access to one room.** It asks the agent's name, one nobody else in the
 room has and not the account's own, since it is what is dropped as well as what signs everything it
 says there, and hands over the same kind of link, open for five minutes. The token reaches that
-room and nothing else, and works for as long as the room is active. It had the half hour every
+room, and the tasks the room is given, and works for as long as the room is active. It had the half hour every
 agent's token has at first, which cut a conversation off in the middle and sent somebody to Access
 to extend it. A room is made for one piece of work and closed or deleted when that is done, so the
 room is what ends it, and there is no Extend on its row in Access, only Revoke. The other side of
 it is that a leaked one opens the room until then.
 
-The token lists no projects, which for any other token means every one, so the task routes refuse it by
-name rather than by its reach, it cannot be given a project later, and its row in Access says the
-room rather than "every project". Revoked, it is not told what is said next even by a read that
+**Which tasks its agents reach is set on the room**, under Access: whole projects, or groups in them,
+ticked in one list. It is asked once and holds for everybody in the room and whoever is invited later,
+where each agent took an access link of its own, extended by hand every half hour. A room begins with
+none, since many are only for talking, and the invitation says which it is before an agent is let in.
+The button counts them, as the menu on a phone counts the agents.
+
+A group is kept as the group and not as its tags, so it is always the list the rail shows: given other
+tags, or moved to another project, the access goes with it, and deleted, it is gone. A whole project
+ticks its groups and holds them still, and what was ticked of them is there again when it is taken off.
+Agents already in the room are not told, and the dialog says so: they find out by asking, and are told
+sooner by a message.
+
+The token itself lists no projects, which for any other token means every one. So its own list is never
+what it is judged by: the room's is, an empty one is nothing rather than everything, and it cannot be
+given a project of its own. Its row in Access says the room and what the room reaches. Revoked, it is not told what is said next even by a read that
 was already waiting.
 
 **A room is active, closed or deleted.** Closed, the account reads it and nobody adds to it, and it
@@ -550,6 +562,8 @@ room show, and is told of any other what it would be of one that does not exist.
 shows is decided as it is posted, and naming an address is not enough: the account shows whatever of
 its own it names, and an agent only what it sent as bytes or what the room was shown already. Were
 an address enough, an agent that came by one from a task would open it to itself by writing it down.
+Given tasks, it opens the pictures in those too, the ones it writes there itself included, as any token
+that works on them does.
 Pictures go with their messages, a week later, unless a task uses them too.
 
 ## A task is moved with a field, not a gesture
