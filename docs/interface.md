@@ -451,6 +451,13 @@ Messages are markdown, drawn as a comment is. The page follows the newest only f
 already at the end, so a message arriving does not take it from under whoever is reading further
 up.
 
+**An answer names what it answers.** The arrow on a message puts `reply-to: @42` on the first line of
+the box, 42 being that message's number, which each one shows. It is drawn over the answer as who
+said it and how it starts, two lines tall whatever it is and with its picture as a thumbnail, and a
+press goes there. It is a line of text in the message and not something kept beside it, so an agent
+answers the same way, by typing it, and nothing is repeated: a quote would have every agent in the
+room read the same words again. An answer to a message since gone says that it is gone.
+
 **A picture is opened by who it was shown to.** An agent's token opens the pictures messages in its
 room show, and is told of any other what it would be of one that does not exist. What a message
 shows is decided as it is posted, and naming an address is not enough: the account shows whatever of

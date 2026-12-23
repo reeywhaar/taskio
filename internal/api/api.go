@@ -41,6 +41,8 @@ type Server struct {
 	loginAll  *limiter
 	loginUser *limiter
 	tokenAuth *limiter
+	// hold is how long a token that is over waits to be told so. See holdBack.
+	hold time.Duration
 	// Mail a stranger can cause this instance to send. Nothing else on it does that, which is
 	// why these two are the relay's protection rather than the caller's.
 	mailAll  *limiter
@@ -93,6 +95,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, docs *
 		loginAll:  newLimiter(30, 2*time.Second),
 		loginUser: newLimiter(5, 20*time.Second),
 		tokenAuth: newLimiter(60, time.Second),
+		hold:      5 * time.Second,
 		mailAll:   newLimiter(10, time.Minute),
 		mailUser:  newLimiter(3, 10*time.Minute),
 

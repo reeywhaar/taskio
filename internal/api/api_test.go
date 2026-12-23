@@ -36,7 +36,10 @@ func newServerStore(t *testing.T, files fstest.MapFS) (*Server, *store.Store) {
 	u, _ := url.Parse("https://taskio.example.com")
 	proxies, _ := config.ParseProxies("private")
 	cfg := &config.Config{PublicURL: u, Secure: true, TrustedProxies: proxies}
-	return New(cfg, slog.New(slog.DiscardHandler), st, spa, NewDocs(nil, nil, u.String())), st
+	s := New(cfg, slog.New(slog.DiscardHandler), st, spa, NewDocs(nil, nil, u.String()))
+	// Nobody here is a loop to be slowed down, except where a test says so.
+	s.hold = 0
+	return s, st
 }
 
 func do(t *testing.T, s *Server, method, path string, body string, hdr map[string]string) *http.Response {

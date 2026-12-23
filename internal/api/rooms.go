@@ -241,7 +241,7 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 				refuse(w, http.StatusUnauthorized, CodeUnauthenticated, "That token is not one this accepts.")
 				return
 			}
-			if !s.roomOpen(w, r, tok) {
+			if !s.roomOpen(w, r, tok, true) {
 				return
 			}
 		}

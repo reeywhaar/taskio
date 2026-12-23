@@ -254,6 +254,18 @@ func TestAnAgentThatMissedTheEndIsNotAGuess(t *testing.T) {
 		t.Errorf("warnings = %q, want none", lines)
 	}
 
+	// Nor may it be hurried into the limit on tokens, which counts as well and is reached before
+	// it is known whose a request is: answered this late, a loop asks this seldom.
+	s.hold = 150 * time.Millisecond
+	for name, a := range map[string]*agent{"dropped": dropped, "stayed": stayed} {
+		start := time.Now()
+		a.do("GET", "/api/rooms/"+room+"/messages", "")
+		if took := time.Since(start); took < s.hold {
+			t.Errorf("%s was answered after %s, not held for %s", name, took, s.hold)
+		}
+	}
+	s.hold = 0
+
 	// A token that was never one of ours still counts.
 	stranger := &agent{t: t, server: s, secret: stayed.secret[:len(stayed.secret)-4] + "zzzz"}
 	stranger.do("GET", "/api/tasks", "")

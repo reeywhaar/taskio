@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { qk } from "@app/api/keys";
@@ -16,6 +16,8 @@ import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
 import type { Room, RoomMessage, Token } from "@app/api/types";
 import { ago } from "@app/ago";
 import { copy } from "@app/clipboard";
+import { excerpt } from "@app/markdown";
+import { readReply, writeReply } from "@app/replyTo";
 import { whole } from "@app/uploads";
 import { Button } from "@app/components/Button";
 import { useConfirm } from "@app/components/Confirm";
@@ -27,9 +29,11 @@ import {
   CopyIcon,
   CrossIcon,
   PencilIcon,
+  ReplyIcon,
 } from "@app/components/icons/Icon";
-import { Editor, sendKeys } from "@app/islands/app/Editor";
+import { Editor, sendKeys, type EditorHandle } from "@app/islands/app/Editor";
 import { Preview } from "@app/islands/app/Preview";
+import { firstPicture } from "@app/islands/app/TaskRow";
 import type { Location } from "@app/islands/app/route";
 
 /**
@@ -272,29 +276,53 @@ function RoomView({
     },
   });
 
-  // To the end of what was said, when something more is: the newest is at the foot, as in any
-  // conversation. Only for somebody already there, or it takes the page from under whoever is
-  // reading further up. Watched as it scrolls, since by the time a message is drawn the end has
-  // moved; caught on the way down, because it is the list that scrolls on a wide window and the
-  // page on a phone.
-  const end = useRef<HTMLDivElement>(null);
+  // Not while the list is on its way: a room just made is not in the one from before it.
+  const missing = rooms.isSuccess && !rooms.isFetching && !room;
+
+  // At the end of what was said, and kept there as something more is: the newest is at the foot, as
+  // in any conversation. Only for somebody already there, or it takes the page from under whoever
+  // is reading further up.
+  //
+  // Whatever moves the end, not only a message: the box under it grows with what is typed in it,
+  // and covered the very message being answered. The list scrolls on a wide window and the page on
+  // a phone, and whichever is not scrolling has nothing left to scroll, so both are asked.
+  const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   useEffect(() => {
-    const look = () => {
-      const top = end.current?.getBoundingClientRect().top;
-      if (top !== undefined) atEnd.current = top < window.innerHeight + 40;
+    const list = scroller.current;
+    if (!list) return;
+    const both = [list, document.documentElement];
+    const size = () =>
+      both.map((el) => `${el.scrollHeight}/${el.clientHeight}`).join();
+    // As it was when the end was last kept.
+    let settled = "";
+    const look = (e: Event) => {
+      // Only the two of them: the box scrolls as well.
+      if (e.target !== list && e.target !== document) return;
+      // Nor one that comes of something having changed size, which is a scroll nobody made: a
+      // message arriving as the box empties looked like somebody having left the end just when
+      // it had to be kept. What changed is seen to below, from where they were before it did.
+      if (size() !== settled) return;
+      atEnd.current = both.every(
+        (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40,
+      );
     };
+    const keep = new ResizeObserver(() => {
+      if (atEnd.current) for (const el of both) el.scrollTop = el.scrollHeight;
+      settled = size();
+    });
+    for (const el of [list, list.firstElementChild!, document.body])
+      keep.observe(el);
     document.addEventListener("scroll", look, true);
-    return () => document.removeEventListener("scroll", look, true);
-  }, []);
-  const count = messages.data?.length ?? 0;
-  useEffect(() => {
-    if (atEnd.current) end.current?.scrollIntoView?.({ block: "end" });
-    // And once the room itself has arrived, which brings the box with it: until then the page is
-    // too short to scroll the last message clear of where the box will stand.
-  }, [count, room?.status]);
+    return () => {
+      keep.disconnect();
+      document.removeEventListener("scroll", look, true);
+    };
+  }, [missing]);
 
-  if (rooms.isSuccess && !room) {
+  const box = useRef<EditorHandle>(null);
+
+  if (missing) {
     return (
       <div className="mx-auto w-full max-w-3xl px-3 py-4 md:px-6">
         <p className="text-sm text-muted">
@@ -380,8 +408,8 @@ function RoomView({
         {room && !closed ? <Agents room={id} /> : null}
       </div>
 
-      <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-3 py-4 md:px-6 md:py-0.5">
+      <div ref={scroller} className="md:min-h-0 md:flex-1 md:overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-3 pt-4 pb-1 md:px-6 md:py-0.5">
           {messages.isError ? (
             <p className="text-sm text-accent">
               What was said could not be loaded.{" "}
@@ -400,18 +428,28 @@ function RoomView({
           ) : (
             <ol className="flex flex-col gap-3">
               {messages.data?.map((m) => (
-                <Message key={m.id} message={m} onTask={onTask} />
+                <Message
+                  key={m.id}
+                  message={m}
+                  find={(n) => messages.data.find((each) => each.id === n)}
+                  onTask={onTask}
+                  onReply={
+                    room && !closed
+                      ? () =>
+                          box.current?.rewrite((text) => writeReply(m.id, text))
+                      : undefined
+                  }
+                />
               ))}
             </ol>
           )}
-          {/* Clear of the box, which stands over the foot of the page on a phone. */}
-          <div ref={end} className="max-md:scroll-mb-44 md:scroll-mb-0.5" />
         </div>
       </div>
 
       {room && !closed ? (
         <Composer
           id={id}
+          handle={box}
           // What somebody says themselves is always brought into view.
           onSent={() => {
             atEnd.current = true;
@@ -498,38 +536,124 @@ function Agents({ room }: { room: string }) {
   );
 }
 
+/** Brings a message on screen and lights it for a moment, as a row of the list that moved is. */
+function show(id: number) {
+  const row = document.querySelector<HTMLElement>(`[data-message="${id}"]`);
+  if (!row) return;
+  row.scrollIntoView?.({ block: "center" });
+  row.classList.remove("flash");
+  // Read, so taking the class off and putting it back is two states and not one.
+  void row.offsetWidth;
+  row.classList.add("flash");
+  row.addEventListener("animationend", () => row.classList.remove("flash"), {
+    once: true,
+  });
+}
+
+/**
+ * The message being answered, over the answer: who said it and how it starts, two lines tall
+ * whatever it is, with its first picture the same height beside them. Pressed, it goes there.
+ *
+ * One no longer there is said to be, rather than drawn as nothing: messages go after a week, and an
+ * answer to something is not the same as something said.
+ */
+function Answered({ id, message }: { id: number; message?: RoomMessage }) {
+  const box = "mb-1.5 flex w-full gap-2 border-l-[3px] border-line pl-2";
+  if (!message)
+    return <p className={`${box} text-xs text-faint`}>#{id} is gone</p>;
+  const { text } = readReply(message.body);
+  const picture = firstPicture(text);
+  const words = excerpt(text)
+    .map((piece) => (piece.br ? "\n" : piece.text))
+    .join("");
+  return (
+    <button
+      type="button"
+      title={`Go to #${id}`}
+      onClick={() => show(id)}
+      className={`${box} items-center text-left text-xs text-muted hover:text-fg`}
+    >
+      {picture ? (
+        <img
+          src={picture}
+          alt=""
+          className="size-8 shrink-0 rounded-sm object-cover"
+        />
+      ) : null}
+      <span className="line-clamp-2 min-w-0 break-words whitespace-pre-line">
+        <b className="font-semibold">{message.author}</b> {words || "a picture"}
+      </span>
+    </button>
+  );
+}
+
 function Message({
   message,
+  find,
   onTask,
+  onReply,
 }: {
   message: RoomMessage;
+  /** Another of the room's messages, by its number. */
+  find: (id: number) => RoomMessage | undefined;
   onTask: (id: string) => void;
+  /** Answers it. Left out where nothing more can be said. */
+  onReply?: () => void;
 }) {
+  const { to, text } = readReply(message.body);
   return (
-    <li data-still className="raised rounded-lg bg-bg px-3 py-2.5">
-      <p className="mb-1 flex items-baseline gap-2 text-xs">
+    <li
+      data-still
+      data-message={message.id}
+      className="raised rounded-lg bg-bg px-3 py-2.5"
+    >
+      <div className="mb-1 flex items-center gap-2 text-xs">
         <span className="font-semibold text-fg">{message.author}</span>
         {message.agent ? <span className="text-faint">agent</span> : null}
+        {/* What an agent calls it by, and what a reply names. */}
+        <span className="ml-auto text-faint tabular-nums">#{message.id}</span>
         <time
-          className="ml-auto text-faint"
+          className="text-faint"
           dateTime={new Date(message.created_at * 1000).toISOString()}
         >
           {said(message.created_at)}
         </time>
-      </p>
-      <Preview source={message.body} onMention={(id) => onTask(id)} />
+        {onReply ? (
+          <button
+            type="button"
+            aria-label={`Reply to ${message.author}`}
+            title="Reply"
+            onClick={onReply}
+            className="-my-1 -mr-1 rounded-md p-1 text-sm text-faint hover:bg-shade hover:text-fg"
+          >
+            <ReplyIcon />
+          </button>
+        ) : null}
+      </div>
+      {to === undefined ? null : <Answered id={to} message={find(to)} />}
+      <Preview source={text} onMention={(id) => onTask(id)} />
     </li>
   );
 }
 
-function Composer({ id, onSent }: { id: string; onSent: () => void }) {
+function Composer({
+  id,
+  handle,
+  onSent,
+}: {
+  id: string;
+  /** For a message above to put its words in the box. */
+  handle: Ref<EditorHandle>;
+  onSent: () => void;
+}) {
   const client = useQueryClient();
   const [body, setBody] = useState("");
   const send = useMutation({
     // A picture still on its way is waited for: what is said here is not edited after.
     mutationFn: async (typed: string) => {
       const text = await whole(typed);
-      if (!text.trim()) throw new Error("There is nothing left to send.");
+      if (!readReply(text).text.trim())
+        throw new Error("There is nothing left to send.");
       await postRoomMessage(id, text);
       return text;
     },
@@ -540,8 +664,10 @@ function Composer({ id, onSent }: { id: string; onSent: () => void }) {
       void client.invalidateQueries({ queryKey: qk.rooms });
     },
   });
+  // Something said, and not only what it is said to.
+  const ready = readReply(body).text.trim() !== "" && !send.isPending;
   const submit = () => {
-    if (body.trim() && !send.isPending) send.mutate(body);
+    if (ready) send.mutate(body);
   };
 
   return (
@@ -555,6 +681,7 @@ function Composer({ id, onSent }: { id: string; onSent: () => void }) {
     >
       <Editor
         short
+        handle={handle}
         label="Message"
         value={body}
         onChange={setBody}
@@ -570,12 +697,7 @@ function Composer({ id, onSent }: { id: string; onSent: () => void }) {
         ) : (
           <span className="flex-1" />
         )}
-        <Button
-          type="submit"
-          variant="solid"
-          size="bar"
-          disabled={!body.trim() || send.isPending}
-        >
+        <Button type="submit" variant="solid" size="bar" disabled={!ready}>
           Send
         </Button>
       </div>

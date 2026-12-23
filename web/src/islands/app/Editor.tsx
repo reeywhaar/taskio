@@ -127,16 +127,31 @@ export function Editor({
     }
   };
 
+  /** To the end, on a paragraph of its own: the words already here were not written around what is
+   *  about to be put after them. */
+  const toEnd = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    if (el.value.trim() && !el.value.endsWith("\n\n"))
+      insert(el.value.endsWith("\n") ? "\n" : "\n\n");
+  };
+
   useImperativeHandle(handle, () => ({
     attach: (files) => {
+      if (!ref.current) return;
+      toEnd();
+      void upload(files);
+    },
+    rewrite: (change) => {
       const el = ref.current;
       if (!el) return;
-      // At the end, a paragraph of its own: the words already here were not written around it.
+      const next = change(el.value);
+      // Through the same insertion as a paste, so undo takes it back.
       el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-      if (el.value.trim() && !el.value.endsWith("\n\n"))
-        insert(el.value.endsWith("\n") ? "\n" : "\n\n");
-      void upload(files);
+      el.select();
+      insert(next);
     },
   }));
 
@@ -204,7 +219,10 @@ export function Editor({
             void upload(files);
           }}
           className={`w-full flex-auto border-0 bg-transparent p-3 text-fg focus:outline-none ${
-            short ? "resize-none" : "grip min-h-40"
+            // Two lines, and as many as it needs up to a point.
+            short
+              ? "max-h-48 min-h-18 resize-none [field-sizing:content]"
+              : "grip min-h-40"
           }`}
           placeholder={prompt}
         />
@@ -218,7 +236,11 @@ export function Editor({
 }
 
 /** What a field beside the box can ask of it. */
-export type EditorHandle = { attach: (files: File[]) => void };
+export type EditorHandle = {
+  attach: (files: File[]) => void;
+  /** Changes the whole of what is in the box, and leaves the caret at the end of it. */
+  rewrite: (change: (text: string) => string) => void;
+};
 
 /**
  * The keys that send, as a placeholder says them: Cmd on a Mac, Ctrl elsewhere, and nothing on a

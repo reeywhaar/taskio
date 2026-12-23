@@ -54,6 +54,14 @@ const room = (id: string, title: string, closed = false): Room => ({
   last_at: null,
 });
 
+const say = (id: number, body: string): RoomMessage => ({
+  id,
+  author: "judge",
+  agent: true,
+  body,
+  created_at: 1_800_000_030,
+});
+
 const at = (route: Location["route"]): Location => ({
   route,
   filters: { project: "", tags: [], view: "todo", q: "" },
@@ -197,11 +205,53 @@ describe("Rooms", () => {
     await waitFor(() => expect(box.value).toBe(""));
   });
 
+  it("answers a message by its number, one at a time, keeping what is typed", async () => {
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reply to builder" }),
+    );
+    const box = screen.getByRole("textbox", {
+      name: "Message",
+    }) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe("reply-to: @2\n"));
+    expect(document.activeElement).toBe(box);
+    // There is nothing said yet.
+    const send = screen.getByRole("button", { name: "Send" });
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(box, { target: { value: "reply-to: @2\nLooking." } });
+    expect((send as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reply to misha" }));
+    await waitFor(() => expect(box.value).toBe("reply-to: @1\nLooking."));
+  });
+
+  it("draws what a message answers, and says when it is gone", async () => {
+    messages = [
+      ...messages,
+      say(3, "reply-to: @2\nLooking."),
+      say(4, "reply-to: @3\nAnd?"),
+      say(5, "reply-to: @99\nWhat was that?"),
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const first = await screen.findByTitle("Go to #2");
+    expect(first.textContent).toBe("builder Tests pass. Ready for a look.");
+    // What that one answered is not part of what it says.
+    expect(screen.getByTitle("Go to #3").textContent).toBe("judge Looking.");
+    expect(screen.getByText("#99 is gone")).toBeDefined();
+    // The shortcode is drawn, and not shown as well.
+    expect(screen.queryByText(/reply-to/)).toBeNull();
+  });
+
   it("reads a closed room and takes nothing more in it", async () => {
     mount(<Rooms location={at({ name: "room", id: DONE })} onGo={vi.fn()} />);
     expect(await screen.findByText(/This room is closed/)).toBeDefined();
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Invite agent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reply/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Reopen" })).toBeDefined();
   });
 

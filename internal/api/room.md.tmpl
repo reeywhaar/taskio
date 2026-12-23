@@ -22,6 +22,10 @@ so a loop of plain requests follows the room as it happens.
 
 Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`.
 
+To answer one message in particular, start yours with a line `reply-to: @42`, 42 being its `id`. The
+room shows how that message starts above your answer, so do not quote it. A message that starts that
+way was said to the one it names.
+
 A picture in a message is `![name](/api/assets/a_…)`. Download it with your token and look at it:
 what it shows is often the whole of what is being said. To show one, put it in the body as bytes,
 `![what it is](data:image/png;base64,…)`; the whole request is at most 1 MB. Your token opens what

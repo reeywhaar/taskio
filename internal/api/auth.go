@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
 
 	"taskio/internal/session"
 	"taskio/internal/store"
@@ -208,6 +209,7 @@ func (s *Server) authed(next http.HandlerFunc, kind routeKind) http.Handler {
 				// has not noticed yet, asking again as fast as it is answered, and its address is as
 				// likely as not the account's own.
 				s.log.Info("token ended", "ip", s.clientOf(r))
+				s.holdBack(r)
 			} else {
 				s.refused(r, "token refused")
 			}
@@ -234,7 +236,7 @@ func (s *Server) authed(next http.HandlerFunc, kind routeKind) http.Handler {
 			refuse(w, http.StatusNotFound, CodeNotFound, "There is no such room.")
 			return
 		}
-		if tok.RoomID != "" && !s.roomOpen(w, r, tok) {
+		if tok.RoomID != "" && !s.roomOpen(w, r, tok, false) {
 			return
 		}
 		reach, err := tok.Reach()
@@ -255,16 +257,35 @@ func (s *Server) authed(next http.HandlerFunc, kind routeKind) http.Handler {
 // Closed rather than unauthenticated: an agent told 401 asks for another token, and one told the
 // room is closed knows it is done. Nor is it written down as a refusal, which is what a ban counts:
 // an agent following a room would be banned for the room having been closed.
-func (s *Server) roomOpen(w http.ResponseWriter, r *http.Request, tok *store.Token) bool {
+//
+// waited is that this request has been held already, by a room that was open when it came: it is told
+// the moment that changes.
+func (s *Server) roomOpen(w http.ResponseWriter, r *http.Request, tok *store.Token, waited bool) bool {
 	active, err := s.store.RoomActive(r.Context(), tok.RoomID)
 	if err != nil {
 		s.fail(w, r, err)
 		return false
 	}
 	if !active {
+		if !waited {
+			s.holdBack(r)
+		}
 		refuse(w, http.StatusGone, CodeRoomClosed, "That room is closed.")
 	}
 	return active
+}
+
+// holdBack makes somebody whose token is over wait to be told so.
+//
+// Every request counts against the limit on tokens before it is known whose it is, and going over
+// that limit is written down as what a ban counts. An agent asking again the moment it is answered
+// went over it in seconds. Asking no faster than it is answered, and answered this slowly, a few of
+// them at one address stay under what the limit gives back.
+func (s *Server) holdBack(r *http.Request) {
+	select {
+	case <-r.Context().Done():
+	case <-time.After(s.hold):
+	}
 }
 
 // refused writes down a refusal at the door, with who it came from, for fail2ban or anything
