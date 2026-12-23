@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  patchRoom,
   postRoom,
   postRoomInvite,
   postRoomMessage,
@@ -31,7 +32,6 @@ vi.mock("@app/api/actions/rooms", () => ({
       url: "https://taskio.example.com/access/xyz",
       token: "65a106afd2d3",
       expires_at: 1_800_000_300,
-      token_expires_at: 1_800_001_800,
     }),
   ),
 }));
@@ -111,6 +111,23 @@ describe("Rooms", () => {
     await waitFor(() =>
       expect(postRoomMessage).toHaveBeenCalledWith(PLANNING, "On it."),
     );
+  });
+
+  it("renames a room from the title it has", async () => {
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const title = screen.getByLabelText("Title") as HTMLInputElement;
+    expect(title.value).toBe("Planning");
+    fireEvent.change(title, { target: { value: "Planning, spring" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(patchRoom).toHaveBeenCalledWith(PLANNING, {
+        title: "Planning, spring",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("reads a closed room and takes nothing more in it", async () => {

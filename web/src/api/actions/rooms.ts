@@ -1,6 +1,5 @@
 import { query, request } from "@app/api/transport";
 import type { Room, RoomMessage } from "@app/api/types";
-import type { AccessLink } from "@app/api/actions/access";
 
 export const getRooms = () => request<{ rooms: Room[] }>("/api/rooms");
 
@@ -39,9 +38,18 @@ export const postRoomMessage = (id: string, body: string) =>
     body: { body },
   });
 
+/** A link that shows an agent a token for one room, which works while the room is active. */
+export type RoomInvite = {
+  url: string;
+  /** The token's id. */
+  token: string;
+  /** When the link stops showing the token: five minutes. Unix seconds. */
+  expires_at: number;
+};
+
 /** A link that lets an agent into the room, under the name given. */
 export const postRoomInvite = (id: string, name: string) =>
-  request<AccessLink>(`/api/rooms/${id}/invites`, {
+  request<RoomInvite>(`/api/rooms/${id}/invites`, {
     method: "POST",
     body: { name },
   });

@@ -56,14 +56,13 @@ type RoomMessage struct {
 }
 
 // RoomInvite is what a room's invitation link hands over: a token for that room, and who it is
-// for.
+// for. The token has no end of its own: it works while the room is active.
 type RoomInvite struct {
-	Token          string
-	TokenID        string
-	TokenExpiresAt time.Time
-	LinkExpiresAt  time.Time
-	Principal      *Principal
-	Room           *Room
+	Token         string
+	TokenID       string
+	LinkExpiresAt time.Time
+	Principal     *Principal
+	Room          *Room
 	// Name is what the agent is called in the room, which is the token's label.
 	Name string
 }
@@ -157,7 +156,8 @@ type RoomChange struct {
 }
 
 // UpdateRoom renames a room, or closes it or opens it again. Closing keeps what was said, for
-// RoomClosedTTL; opening again stops that clock.
+// RoomClosedTTL, and shuts out the agents invited to it; opening again stops that clock and lets
+// them back in.
 func (s *Store) UpdateRoom(ctx context.Context, principalID, id string, change RoomChange) (*Room, error) {
 	r, err := s.Room(ctx, principalID, id)
 	if err != nil {
@@ -297,7 +297,10 @@ func (s *Store) SweepRooms(ctx context.Context) (int64, error) {
 
 // CreateRoomInvite makes a token for one room, and a link that shows it for AccessLinkTTL, as an
 // agent access link does: the code stored only as a hash, the token sealed with a key the code
-// gives. The token works for AccessTokenTTL and is extended the same way.
+// gives.
+//
+// The token has no expiry. A room is made for one piece of work and closed or deleted when that is
+// done, so the room is what ends it: half an hour cut a conversation off in the middle.
 //
 // name is what the agent is called in the room, and the token's label.
 func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name string) (string, *RoomInvite, error) {
@@ -313,8 +316,7 @@ func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name 
 		return "", nil, Invalid("An agent needs a name to be called by in the room.")
 	}
 	now := s.Now()
-	expires := now.Add(AccessTokenTTL)
-	tok, value, err := s.mintToken(ctx, principalID, name, nil, &expires, 0, true, roomID)
+	tok, value, err := s.mintToken(ctx, principalID, name, nil, nil, 0, true, roomID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -339,18 +341,18 @@ func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name 
 		return "", nil, err
 	}
 	return code, &RoomInvite{
-		Token:          value,
-		TokenID:        tok.ID,
-		TokenExpiresAt: expires,
-		LinkExpiresAt:  link,
-		Principal:      p,
-		Room:           r,
-		Name:           tok.Label,
+		Token:         value,
+		TokenID:       tok.ID,
+		LinkExpiresAt: link,
+		Principal:     p,
+		Room:          r,
+		Name:          tok.Label,
 	}, nil
 }
 
 // OpenRoomInvite reads what an invitation hands over, while it still does: not after
-// AccessLinkTTL, not once its token has been revoked, and not once the room is gone.
+// AccessLinkTTL, not once its token has been revoked, and not while the room is closed or once it
+// is gone.
 func (s *Store) OpenRoomInvite(ctx context.Context, code string) (*RoomInvite, error) {
 	gone := NotFound("That link has expired, or was never one of ours.")
 	var principalID, tokenID, roomID string
@@ -395,13 +397,15 @@ func (s *Store) OpenRoomInvite(ctx context.Context, code string) (*RoomInvite, e
 	if err != nil {
 		return nil, err
 	}
+	if r.Closed() {
+		return nil, gone
+	}
 	return &RoomInvite{
-		Token:          value,
-		TokenID:        tokenID,
-		TokenExpiresAt: *tok.ExpiresAt,
-		LinkExpiresAt:  time.Unix(expires, 0).UTC(),
-		Principal:      p,
-		Room:           r,
-		Name:           tok.Label,
+		Token:         value,
+		TokenID:       tokenID,
+		LinkExpiresAt: time.Unix(expires, 0).UTC(),
+		Principal:     p,
+		Room:          r,
+		Name:          tok.Label,
 	}, nil
 }

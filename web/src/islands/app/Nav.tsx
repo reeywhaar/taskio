@@ -8,7 +8,7 @@ import {
 } from "@app/api/actions/groups";
 import { getProjects, putProjectsOrder } from "@app/api/actions/projects";
 import { getTokens } from "@app/api/actions/tokens";
-import type { Group, GroupTodo, Project } from "@app/api/types";
+import type { Group, GroupTodo, Project, Token } from "@app/api/types";
 import { qk } from "@app/api/keys";
 import {
   BurgerIcon,
@@ -830,6 +830,9 @@ const HOLD = 400;
 /** Past nine it says "a lot", which is all a rail has room to say. */
 const capped = (n: number) => (n > 9 ? "9+" : String(n));
 
+/** When a token stops. A room's has no end of its own, and is not listed once its room is closed. */
+const ends = (token: Token) => token.expires_at ?? (token.room ? Infinity : 0);
+
 /**
  * How many agents are let in right now: access tokens neither stopped nor revoked. Counted again
  * the moment the soonest of them stops, so the number goes down on time without asking the
@@ -839,10 +842,9 @@ function useAgents(): number {
   const tokens = useQuery({ queryKey: qk.tokens, queryFn: getTokens });
   const [now, setNow] = useState(() => Date.now() / 1000);
   const live = (tokens.data?.tokens ?? []).filter(
-    (token) =>
-      token.temporary && !token.revoked_at && (token.expires_at ?? 0) > now,
+    (token) => token.temporary && !token.revoked_at && ends(token) > now,
   );
-  const next = Math.min(...live.map((token) => token.expires_at ?? 0));
+  const next = Math.min(...live.map(ends));
   useEffect(() => {
     if (!Number.isFinite(next)) return;
     const wait = window.setTimeout(

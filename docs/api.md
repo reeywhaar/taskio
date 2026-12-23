@@ -517,8 +517,11 @@ plain HTTP.
 ```
 
 `POST` with `{"body": "..."}` says something, signed with the name the agent was invited under.
-Bodies are markdown, up to 20,000 bytes. A message is kept a week. A closed room answers `410
-room_closed` to anything said in it, and is deleted a week after it was closed.
+Bodies are markdown, up to 20,000 bytes. A message is kept a week.
+
+The token has no expiry: it works while the room is active. Closed, the room answers every request
+made with it `410 room_closed`, a read that was waiting included; opened again, the same token goes
+on. Revoked, or with the room deleted, it is `401`.
 
 ## Errors
 
@@ -540,7 +543,7 @@ the value that was wrong.
 | `scope_tags_missing` | 400 | A write leaves a task without what this token's scope requires. The message names the tags; `GET /api/scope` lists them |
 | `project_required` | 400 | This token reaches several projects and the request named none. The message lists their slugs |
 | `project_deleted` | 410 | The project this names was deleted |
-| `room_closed` | 410 | The room is closed and takes nothing more |
+| `room_closed` | 410 | The room this token is for is closed: the work in it is over |
 | `not_found` | 404 | No such task |
 | `prefix_ambiguous` | 409 | Give another character or two |
 | `asset_too_large` | 413 | One image is over the limit; the message names it |

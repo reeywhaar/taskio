@@ -10,8 +10,8 @@ import {
   postRoom,
   postRoomInvite,
   postRoomMessage,
+  type RoomInvite,
 } from "@app/api/actions/rooms";
-import type { AccessLink } from "@app/api/actions/access";
 import type { Room, RoomMessage } from "@app/api/types";
 import { ago } from "@app/ago";
 import { copy } from "@app/clipboard";
@@ -20,7 +20,7 @@ import { useConfirm } from "@app/components/Confirm";
 import { Dialog } from "@app/components/Dialog";
 import { Field } from "@app/components/Field";
 import { TextField } from "@app/components/TextField";
-import { CheckIcon, CopyIcon } from "@app/components/icons/Icon";
+import { CheckIcon, CopyIcon, PencilIcon } from "@app/components/icons/Icon";
 import { Preview } from "@app/islands/app/Preview";
 import type { Location } from "@app/islands/app/route";
 
@@ -100,10 +100,10 @@ function RoomList({ onOpen }: { onOpen: (id: string) => void }) {
         )}
       </div>
 
-      <CreateRoomDialog
+      <TitleDialog
         open={creating}
         onClose={() => setCreating(false)}
-        onMade={(room) => {
+        onDone={(room) => {
           setCreating(false);
           onOpen(room.id);
         }}
@@ -148,26 +148,31 @@ function RoomRows({
   );
 }
 
-function CreateRoomDialog({
+/** A room's title: for a new one, or given one, for that room in place of the title it has. */
+function TitleDialog({
+  room,
   open,
   onClose,
-  onMade,
+  onDone,
 }: {
+  room?: Room;
   open: boolean;
   onClose: () => void;
-  onMade: (room: Room) => void;
+  onDone: (room: Room) => void;
 }) {
   const client = useQueryClient();
   const [title, setTitle] = useState("");
   const form = useId();
   useEffect(() => {
-    if (open) setTitle("");
+    if (open) setTitle(room?.title ?? "");
+    // As it opens: a title changed elsewhere meanwhile must not replace what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  const make = useMutation({
-    mutationFn: () => postRoom(title),
-    onSuccess: (room) => {
+  const save = useMutation({
+    mutationFn: () => (room ? patchRoom(room.id, { title }) : postRoom(title)),
+    onSuccess: (saved) => {
       void client.invalidateQueries({ queryKey: qk.rooms });
-      onMade(room);
+      onDone(saved);
     },
   });
 
@@ -175,7 +180,7 @@ function CreateRoomDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Create room"
+      title={room ? "Rename room" : "Create room"}
       footer={
         <>
           <span className="flex-1" />
@@ -184,9 +189,9 @@ function CreateRoomDialog({
             type="submit"
             form={form}
             variant="solid"
-            disabled={!title.trim() || make.isPending}
+            disabled={!title.trim() || save.isPending}
           >
-            Create
+            {room ? "Save" : "Create"}
           </Button>
         </>
       }
@@ -195,7 +200,7 @@ function CreateRoomDialog({
         id={form}
         onSubmit={(e) => {
           e.preventDefault();
-          if (title.trim()) make.mutate();
+          if (title.trim()) save.mutate();
         }}
       >
         <Field label="Title">
@@ -206,8 +211,8 @@ function CreateRoomDialog({
             onChange={(e) => setTitle(e.target.value)}
           />
         </Field>
-        {make.isError ? (
-          <p className="mt-2 text-sm text-accent">{make.error.message}</p>
+        {save.isError ? (
+          <p className="mt-2 text-sm text-accent">{save.error.message}</p>
         ) : null}
       </form>
     </Dialog>
@@ -244,6 +249,7 @@ function RoomView({
     queryFn: () => getAllRoomMessages(id),
   });
   const [inviting, setInviting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
 
   const refresh = () => client.invalidateQueries({ queryKey: qk.rooms });
   const status = useMutation({
@@ -296,7 +302,9 @@ function RoomView({
 
   return (
     <>
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-4 md:px-6">
+      {/* A band of its own under the buttons, as the list's toolbar has, and one over the message
+          box: above the breakpoint what was said scrolls between the two, and ran into both. */}
+      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-4 md:px-6 md:pb-1.5">
         <button
           type="button"
           onClick={onBack}
@@ -306,14 +314,27 @@ function RoomView({
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           {/* A line of its own on a phone, where three buttons leave it a word. */}
-          <h2 className="min-w-0 flex-1 basis-full truncate text-lg font-semibold sm:basis-0">
-            {room?.title ?? " "}
-            {closed ? (
-              <span className="ml-2 text-sm font-normal text-muted">
-                closed
-              </span>
+          <div className="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-0">
+            <h2 className="truncate text-lg font-semibold">
+              {room?.title ?? " "}
+            </h2>
+            {/* Beside what it changes, and drawn at rest: there is one of it on the page, so it
+                has no need to wait for a pointer as a row's pencil does. */}
+            {room ? (
+              <button
+                type="button"
+                aria-label="Rename"
+                title="Rename"
+                onClick={() => setRenaming(true)}
+                className="shrink-0 rounded-md p-1.5 text-faint hover:bg-shade hover:text-fg"
+              >
+                <PencilIcon />
+              </button>
             ) : null}
-          </h2>
+            {closed ? (
+              <span className="shrink-0 text-sm text-muted">closed</span>
+            ) : null}
+          </div>
           {room ? (
             <>
               {closed ? null : (
@@ -351,7 +372,7 @@ function RoomView({
       </div>
 
       <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-3 py-4 md:px-6">
+        <div className="mx-auto w-full max-w-3xl px-3 py-4 md:px-6 md:py-0.5">
           {messages.isError ? (
             <p className="text-sm text-accent">
               What was said could not be loaded.{" "}
@@ -375,7 +396,7 @@ function RoomView({
             </ol>
           )}
           {/* Clear of the box, which stands over the foot of the page on a phone. */}
-          <div ref={end} className="max-md:scroll-mb-44" />
+          <div ref={end} className="max-md:scroll-mb-44 md:scroll-mb-0.5" />
         </div>
       </div>
 
@@ -388,17 +409,25 @@ function RoomView({
           }}
         />
       ) : room ? (
-        <p className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-4 text-sm text-muted md:px-6">
+        <p className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-1.5 pb-4 text-sm text-muted md:px-6">
           This room is closed. Reopen it to say something.
         </p>
       ) : null}
 
       {room ? (
-        <InviteDialog
-          room={room}
-          open={inviting}
-          onClose={() => setInviting(false)}
-        />
+        <>
+          <InviteDialog
+            room={room}
+            open={inviting}
+            onClose={() => setInviting(false)}
+          />
+          <TitleDialog
+            room={room}
+            open={renaming}
+            onClose={() => setRenaming(false)}
+            onDone={() => setRenaming(false)}
+          />
+        </>
       ) : null}
     </>
   );
@@ -444,7 +473,7 @@ function Composer({ id, onSent }: { id: string; onSent: () => void }) {
   return (
     <form
       // Stays at the foot on a phone, where the page scrolls as one and took it away with it.
-      className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-3 pb-4 max-md:sticky max-md:bottom-0 max-md:bg-page max-md:pt-2 md:px-6"
+      className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-3 pb-4 max-md:sticky max-md:bottom-0 max-md:bg-page max-md:pt-2 md:px-6 md:pt-1.5"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) send.mutate();
@@ -490,8 +519,8 @@ const clock = (at: number) =>
 
 /**
  * An agent let into the room: named, then handed a link like agent access's, whose token reaches
- * this room and nothing else. Five minutes to open the link, half an hour of token, extended from
- * Access like any agent's.
+ * this room and nothing else. Five minutes to open the link, and a token that works while the room
+ * is active: closing it ends what it was made for, and lets everybody go.
  */
 function InviteDialog({
   room,
@@ -504,7 +533,7 @@ function InviteDialog({
 }) {
   const client = useQueryClient();
   const [name, setName] = useState("");
-  const [link, setLink] = useState<AccessLink | null>(null);
+  const [link, setLink] = useState<RoomInvite | null>(null);
   const [copied, setCopied] = useState(false);
   const form = useId();
   useEffect(() => {
@@ -586,8 +615,7 @@ function InviteDialog({
           <p className="text-xs text-muted">
             Paste it into the agent. The link shows the token until{" "}
             {clock(link.expires_at)}, for five minutes; the token works in{" "}
-            <b className="text-fg">{room.title}</b> until{" "}
-            {clock(link.token_expires_at)}, and can be extended from Access.
+            <b className="text-fg">{room.title}</b> until you close the room.
           </p>
         </div>
       ) : (

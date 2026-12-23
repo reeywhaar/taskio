@@ -212,8 +212,8 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			wait = 0
 		case <-changes:
 		}
-		// Let in half a minute ago is not let in now: revoking is a change, so it wakes this,
-		// and what is said after it is not this agent's to hear.
+		// Let in half a minute ago is not let in now: revoking and closing are changes, so they
+		// wake this, and what is said after either is not this agent's to hear.
 		if tok := tokenOf(r); tok != nil {
 			live, err := s.store.TokenLive(r.Context(), principal, tok.ID)
 			if err != nil {
@@ -222,6 +222,9 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			}
 			if !live {
 				refuse(w, http.StatusUnauthorized, CodeUnauthenticated, "That token is not one this accepts.")
+				return
+			}
+			if !s.roomOpen(w, r, tok) {
 				return
 			}
 		}
@@ -258,7 +261,7 @@ type roomInviteRequest struct {
 }
 
 // inviteToRoom makes a link that lets an agent into one room, as agent access does for a
-// project: five minutes to open it, half an hour of token, extended the same way.
+// project: five minutes to open it, and a token that works while the room is active.
 func (s *Server) inviteToRoom(w http.ResponseWriter, r *http.Request) {
 	var req roomInviteRequest
 	if !decode(w, r, &req) {
@@ -272,10 +275,9 @@ func (s *Server) inviteToRoom(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("room invite issued", "principal", principalOf(r).ID, "token", invite.TokenID,
 		"room", invite.Room.ID)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"url":              s.cfg.Link("/access/" + code),
-		"token":            invite.TokenID,
-		"expires_at":       invite.LinkExpiresAt.Unix(),
-		"token_expires_at": invite.TokenExpiresAt.Unix(),
+		"url":        s.cfg.Link("/access/" + code),
+		"token":      invite.TokenID,
+		"expires_at": invite.LinkExpiresAt.Unix(),
 	})
 }
 
@@ -285,24 +287,21 @@ var roomText string
 var roomTemplate = template.Must(template.New("room").Parse(roomText))
 
 type roomPage struct {
-	Base, Username, Token, TokenID string
-	LinkExpires, TokenExpires      string
-	RoomID, Title, Name            string
+	Base, Username, Token string
+	LinkExpires           string
+	RoomID, Title, Name   string
 }
 
 // roomMarkdown is the page a room's invitation opens.
 func roomMarkdown(base string, inv *store.RoomInvite) string {
-	at := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 	page := roomPage{
-		Base:         base,
-		Username:     inv.Principal.Username,
-		Token:        inv.Token,
-		TokenID:      inv.TokenID,
-		LinkExpires:  at(inv.LinkExpiresAt),
-		TokenExpires: at(inv.TokenExpiresAt),
-		RoomID:       inv.Room.ID,
-		Title:        inv.Room.Title,
-		Name:         inv.Name,
+		Base:        base,
+		Username:    inv.Principal.Username,
+		Token:       inv.Token,
+		LinkExpires: inv.LinkExpiresAt.UTC().Format(time.RFC3339),
+		RoomID:      inv.Room.ID,
+		Title:       inv.Room.Title,
+		Name:        inv.Name,
 	}
 	var b strings.Builder
 	if err := roomTemplate.Execute(&b, page); err != nil {

@@ -213,6 +213,9 @@ func (s *Server) authed(next http.HandlerFunc, room bool) http.Handler {
 			refuse(w, http.StatusNotFound, CodeNotFound, "There is no such room.")
 			return
 		}
+		if room && !s.roomOpen(w, r, tok) {
+			return
+		}
 		reach, err := tok.Reach()
 		if err != nil {
 			s.fail(w, r, err)
@@ -223,6 +226,25 @@ func (s *Server) authed(next http.HandlerFunc, room bool) http.Handler {
 		r = r.WithContext(contextWith(authed, ctxToken, tok))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// roomOpen reports whether a room's token still works, which is while its room is active, and
+// answers the request when it does not.
+//
+// Closed rather than unauthenticated: an agent told 401 asks for another token, and one told the
+// room is closed knows it is done. Nor is it written down as a refusal, which is what a ban counts:
+// an agent following a room would be banned for the room having been closed.
+func (s *Server) roomOpen(w http.ResponseWriter, r *http.Request, tok *store.Token) bool {
+	room, err := s.store.Room(r.Context(), tok.PrincipalID, tok.RoomID)
+	if err != nil {
+		s.fail(w, r, err)
+		return false
+	}
+	if room.Closed() {
+		refuse(w, http.StatusGone, CodeRoomClosed, "That room is closed.")
+		return false
+	}
+	return true
 }
 
 // refused writes down a refusal at the door, with who it came from, for fail2ban or anything

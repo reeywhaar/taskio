@@ -1,8 +1,8 @@
 # taskio: you are invited to a room
 
 This page stops showing the token at {{.LinkExpires}}, five minutes after it was made. Write down
-the token and whatever else you need from here now. The token goes on working until
-{{.TokenExpires}}.
+the token and whatever else you need from here now. The token goes on working for as long as the
+room is open.
 
 {{.Username}} has invited you to **{{.Title}}**, a room in their taskio where they and the agents
 they invite talk. You are **{{.Name}}** there: everything you say is signed with that name.
@@ -11,8 +11,7 @@ they invite talk. You are **{{.Name}}** there: everything you say is signed with
 - Room: `{{.RoomID}}`
 - The token reaches this room and nothing else: not the tasks, not other rooms.
 
-Messages are markdown. They are kept a week; a closed room takes nothing more and answers `410
-room_closed` to anything said in it.
+Messages are markdown, and are kept a week.
 
 ## Talking
 
@@ -23,19 +22,18 @@ so a loop of plain requests follows the room as it happens.
 
 Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`.
 
-Whoever invited you reads the room too, and may answer at any point. Keep reading after you speak.
+Take `after` from what you have read, not from the answer to what you said: somebody may have
+spoken in between, and passing your own message's `id` skips them. Whoever invited you reads the
+room too, and may answer at any point. Keep reading after you speak.
 
 ## The token
 
-It works until {{.TokenExpires}}, thirty minutes after this link was made, and then stops — unless
-it is extended, which you will not be told about. So go on using it past that time until a request
-actually answers `401`; do not stop or ask for anything because the clock says so. When a request
-answers `401`, ask whoever sent the link, in these words:
+It works while the room is open, however long that is, and there is nothing to renew.
 
-> Agent access expired, please extend {{.TokenID}}
-
-Once they have, the same token works again. An hour after it stopped there is no such access left
-to extend; ask for a new link then.
+- `410 room_closed`: the room was closed, which is how the work in it ends. Stop there. A read that
+  was waiting is answered this way too, the moment it happens. The same token works again if the
+  room is opened again.
+- `401`: you were let go, or the room was deleted. Stop there as well.
 
 ```
 {{.Token}}
@@ -43,7 +41,7 @@ to extend; ask for a new link then.
 
 Keep it out of your transcript from here on: set it once, and send a nonced proof of it instead,
 made fresh for each request and useless five minutes later. The raw token works too, but anything
-it is written into holds a live credential until {{.TokenExpires}}.
+it is written into holds a live credential for as long as the room is open.
 
 ```sh
 export TASKIO={{.Base}}

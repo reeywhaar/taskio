@@ -69,7 +69,8 @@ type Token struct {
 	Temporary bool
 	// RoomID is the room a room invitation's token reaches, and the only thing it reaches: it
 	// lists no projects, which for any other token would be every one of them, so the task
-	// routes refuse it outright.
+	// routes refuse it outright. It has no expiry: it works while the room is active, which the
+	// room's routes check.
 	RoomID string
 }
 
@@ -273,7 +274,10 @@ func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error
 		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, '')
 		   FROM tokens
 		  WHERE principal_id = ?
-		    AND NOT (temporary = 1 AND (revoked_at IS NOT NULL OR expires_at <= ?))
+		    -- A room's token has no expiry, and nothing compared with NULL is false either.
+		    AND NOT (temporary = 1 AND (revoked_at IS NOT NULL OR COALESCE(expires_at <= ?, 0)))
+		    -- Nor one whose room is closed: it opens nothing until the room is opened again.
+		    AND (room_id IS NULL OR room_id IN (SELECT id FROM rooms WHERE closed_at IS NULL))
 		  ORDER BY created_at DESC`, principalID, unix(s.Now().Add(-AccessGrace)))
 	if err != nil {
 		return nil, fmt.Errorf("list tokens: %w", err)

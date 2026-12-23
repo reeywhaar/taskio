@@ -39,7 +39,7 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 	other, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Elsewhere"}`))["id"].(string)
 
 	page, a := invite(t, s, c, room, "builder")
-	for _, want := range []string{"**Planning**", "**builder**", "`" + room + "`", "wait=30", "Agent access expired, please extend"} {
+	for _, want := range []string{"**Planning**", "**builder**", "`" + room + "`", "wait=30", "410 room_closed"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not say %q", want)
 		}
@@ -82,14 +82,21 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 		t.Errorf("a task token reading the room = %s, want 403", r.Status)
 	}
 
-	// Closed, it is read and takes nothing more; deleted, the token goes with it.
+	// Closed, the agent is let go, reading included, and told why; the account still reads it.
+	// Open again, the same token goes on. Deleted, the token goes with it.
 	c.do("PATCH", "/api/rooms/"+room, `{"status":"closed"}`)
-	r := a.do("POST", "/api/rooms/"+room+"/messages", `{"body":"One more"}`)
-	if r.StatusCode != http.StatusGone || !strings.Contains(string(mustRead(r)), "room_closed") {
-		t.Errorf("saying something in a closed room = %s", r.Status)
+	for _, method := range []string{"GET", "POST"} {
+		r := a.do(method, "/api/rooms/"+room+"/messages", `{"body":"One more"}`)
+		if r.StatusCode != http.StatusGone || !strings.Contains(string(mustRead(r)), "room_closed") {
+			t.Errorf("an agent's %s in a closed room = %s, want 410 room_closed", method, r.Status)
+		}
 	}
+	if r := c.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusOK {
+		t.Errorf("the account reading a closed room = %s", r.Status)
+	}
+	c.do("PATCH", "/api/rooms/"+room, `{"status":"active"}`)
 	if r := a.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusOK {
-		t.Errorf("reading a closed room = %s", r.Status)
+		t.Errorf("the agent once it is open again = %s", r.Status)
 	}
 	c.do("DELETE", "/api/rooms/"+room, "")
 	if r := a.do("GET", "/api/rooms/"+room+"/messages", ""); r.StatusCode != http.StatusUnauthorized {
@@ -155,6 +162,32 @@ func TestRevokingAnAgentEndsTheReadItIsWaitingOn(t *testing.T) {
 		}
 	case <-time.After(8 * time.Second):
 		t.Fatal("revoking did not end the read")
+	}
+}
+
+// Closed while an agent waits, the wait ends there and then, saying so; and none of it is written
+// down as a refusal, which is what a ban counts.
+func TestClosingARoomEndsTheReadAnAgentIsWaitingOn(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	buf := logged(s)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+
+	got := make(chan *http.Response, 1)
+	go func() { got <- a.do("GET", "/api/rooms/"+room+"/messages?wait=10", "") }()
+	time.Sleep(200 * time.Millisecond)
+	c.do("PATCH", "/api/rooms/"+room, `{"status":"closed"}`)
+	select {
+	case r := <-got:
+		if r.StatusCode != http.StatusGone || !strings.Contains(string(mustRead(r)), "room_closed") {
+			t.Errorf("the waiting read = %s, want 410 room_closed", r.Status)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("closing did not end the read")
+	}
+	if lines := warnings(buf); len(lines) != 0 {
+		t.Errorf("warnings = %q, want none", lines)
 	}
 }
 

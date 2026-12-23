@@ -44,6 +44,7 @@ var all = []Migration{
 	accessLinks,
 	sessionIP,
 	rooms,
+	roomTokens,
 }
 
 // exec runs a statement block as one migration.

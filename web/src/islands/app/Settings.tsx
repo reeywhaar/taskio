@@ -542,7 +542,8 @@ export function Tokens() {
                   {/* An agent's runs out in half an hour; this gives it another, the same token
                       going on working, for an hour after it stops. Not asked: it takes nothing
                       away. */}
-                  {token.temporary ? (
+                  {/* Not on a room's, which has no half hour to run out. */}
+                  {token.temporary && !token.room ? (
                     <Button
                       variant="link"
                       title="Another 30 minutes"
@@ -642,6 +643,8 @@ export function Tokens() {
                   with an end date looked exactly like one that would run for ever. */}
               {token.expires_at && !token.revoked_at ? (
                 <span>{stops(token.expires_at)}</span>
+              ) : token.room ? (
+                <span>works until the room is closed</span>
               ) : null}
             </div>
           </li>

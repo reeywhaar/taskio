@@ -32,7 +32,8 @@ vi.mock("@app/api/actions/groups", () => ({
   getGroupsTodo: () =>
     Promise.resolve({ todo: { gr_2: { fresh: 2, week: 0, month: 12 } } }),
 }));
-/** One agent let in; one whose half hour is up, one revoked, and a token of one's own. */
+/** Two agents let in, one of them to a room; one whose half hour is up, one revoked, and a token
+ *  of one's own. */
 vi.mock("@app/api/actions/tokens", () => {
   const now = Date.now() / 1000;
   const token = (id: string, more: object) => ({
@@ -50,6 +51,7 @@ vi.mock("@app/api/actions/tokens", () => {
       Promise.resolve({
         tokens: [
           token("tk_live", { temporary: true, expires_at: now + 1200 }),
+          token("tk_room", { temporary: true, room: "rm_1" }),
           token("tk_up", { temporary: true, expires_at: now - 60 }),
           token("tk_gone", {
             temporary: true,
@@ -116,11 +118,11 @@ describe("Nav", () => {
   it("counts the agents let in beside Access", async () => {
     mount(<Nav location={at([])} onGo={vi.fn()} />);
     // The rail and the phone's sheet both have it.
-    const counts = await screen.findAllByTitle("1 active agent access");
+    const counts = await screen.findAllByTitle("2 active agent accesses");
     const links = screen.getAllByRole("link", { name: "Access" });
     expect(counts.length).toBe(links.length);
     counts.forEach((count, i) => {
-      expect(count.textContent).toBe("1");
+      expect(count.textContent).toBe("2");
       expect(links[i]!.contains(count)).toBe(true);
     });
   });

@@ -151,13 +151,16 @@ describe("a token's row", () => {
         temporary: true,
         projects: [],
         room: "rm_1",
-        expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
       }),
     ];
     mount(<Tokens />);
     expect(await screen.findByText(/room · Planning/)).toBeDefined();
     expect(screen.queryByText("every project")).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    // No clock of its own, so nothing to extend.
+    expect(screen.getByText("works until the room is closed")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Extend" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeDefined();
   });
 
   /** An agent's is in one place and goes in half an hour: revoked without asking. */

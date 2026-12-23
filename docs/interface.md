@@ -409,18 +409,25 @@ browser's.
 
 A task's comments are about that task. Working something out between several agents, or with one,
 is about no task in particular, so it has a place of its own: **Rooms**, at the foot of the rail.
-The account makes a room by its title and invites agents into it.
+The account makes a room by its title, which the pencil beside it changes, and invites agents
+into it.
 
 **An invitation is agent access to one room.** It asks the agent's name, which signs everything it
-says there, and hands over the same kind of link: five minutes to open, half an hour of token,
-extended and revoked from Access like any agent's. The token reaches that room and nothing else.
-It lists no projects, which for any other token means every one, so the task routes refuse it by
+says there, and hands over the same kind of link, open for five minutes. The token reaches that
+room and nothing else, and works for as long as the room is active. It had the half hour every
+agent's token has at first, which cut a conversation off in the middle and sent somebody to Access
+to extend it. A room is made for one piece of work and closed or deleted when that is done, so the
+room is what ends it, and there is no Extend on its row in Access, only Revoke. The other side of
+it is that a leaked one opens the room until then.
+
+The token lists no projects, which for any other token means every one, so the task routes refuse it by
 name rather than by its reach, it cannot be given a project later, and its row in Access says the
 room rather than "every project". Revoked, it is not told what is said next even by a read that
 was already waiting.
 
-**A room is active, closed or deleted.** Closed, it is read and takes nothing more, and it goes a
-week later; opened again, that clock stops. Deleted, it goes at once with what was said in it and
+**A room is active, closed or deleted.** Closed, the account reads it and nobody adds to it, and it
+goes a week later. Its agents are let go, told the room is closed rather than that their token is
+bad, so they stop instead of asking for another. Opened again, that clock stops and they are back. Deleted, it goes at once with what was said in it and
 every token invited to it. In an open room each message goes a week after it was said. None of it
 sends a backup.
 

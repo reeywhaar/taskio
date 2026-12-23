@@ -217,7 +217,10 @@ func (s *Store) SweepAccess(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	tokens, err := s.writer.ExecContext(ctx,
-		`DELETE FROM tokens WHERE temporary = 1 AND expires_at <= ?`,
+		// A room's has no expiry to go by, and goes with its room; one revoked before that is
+		// listed nowhere and opens nothing.
+		`DELETE FROM tokens WHERE temporary = 1
+		    AND (expires_at <= ? OR (room_id IS NOT NULL AND revoked_at IS NOT NULL))`,
 		unix(s.Now().Add(-AccessGrace)))
 	if err != nil {
 		return 0, err

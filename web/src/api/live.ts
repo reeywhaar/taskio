@@ -24,6 +24,9 @@ export function useLive() {
       client.invalidateQueries({ queryKey: qk.tags });
       // What was said in a room, and by an agent as much as anybody, arrives this way too.
       client.invalidateQueries({ queryKey: qk.rooms });
+      // Closing a room lets its agents go and opening it lets them back, which the count beside
+      // Access has to hear about: no token changed, so nothing on this page asked again.
+      client.invalidateQueries({ queryKey: qk.tokens });
     };
 
     source.addEventListener("changed", refresh);
