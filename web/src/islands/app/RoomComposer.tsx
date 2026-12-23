@@ -65,7 +65,7 @@ export function Composer({
   return (
     <form
       // Stays at the foot on a phone, where the page scrolls as one and took it away with it.
-      className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-1 px-3 pb-3 max-md:sticky max-md:bottom-0 max-md:bg-page max-md:pt-2 md:px-6 md:pt-1.5 md:pb-4"
+      className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-1 px-3 pb-3 max-md:sticky max-md:bottom-0 max-md:bg-page max-md:pt-2 md:px-6 md:pt-1.5 md:pb-4 @beside:col-start-2 @beside:row-start-2"
       onSubmit={(e) => {
         e.preventDefault();
         submit();

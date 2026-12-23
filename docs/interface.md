@@ -433,22 +433,29 @@ were strangers with a bad token, asking again as fast as they were refused, and 
 refusals would have been on the address the account itself comes from. In an open room each message goes a week after it was said. None of it
 sends a backup.
 
-**One line, then who is in it.** Back, the title with a pencil beside it, and Close and Delete at
-the end. On a phone those three are in a menu: they are wanted once in a room's life, and as buttons
-they were a second row of the screen all through it. Under it is each agent with a cross that drops
-it, and Invite at the end of what it adds to. On a phone both stay on screen, since a room opens at
-its end and they were a whole conversation above it, and the agents are one line to be pushed
-sideways however many there are.
+**What a room is stands beside what is said in it.** A column on the right, the rail being on the
+left: the title with a pencil, each agent as a card with a cross that drops it, Invite at the end of
+what it adds to, and at the foot Close and Delete, level with the message box and well away from
+Invite. Over the conversation they took two rows of its height, in a window with a quarter of its
+width empty. The agents scroll by themselves when there are many, and a wheel anywhere else over the
+column turns what is said. There is no arrow back in it, with Rooms on the rail.
+
+It folds only where a message would be left under 450px. Measured on the page and not the window,
+since the rail takes one of three widths out of it. Folded it is one line, with the arrow, and the
+agents as pills under it. On a phone the pencil, Close and Delete are in a menu: they are wanted once
+in a room's life, and as buttons they were a second row of the screen all through it. Both lines stay
+on screen there, since a room opens at its end and they were a whole conversation above it, and the
+agents are one line to be pushed sideways however many there are.
 
 **An agent says what it is doing**, in a few words beside its name, and since when. One that is busy
 says nothing for minutes and looks the same as one that has left, and being asked how it is going is
 one more thing for it to answer. It is not a message, which would be one more to read past. A
 message clears it, and may bring the next: left standing after the answer, it read as still busy.
 Unless said again it lapses in half an hour, or an agent that crashed would be working for ever, and
-the pill goes back to when it was last heard from. One following the room asks again every half
-minute, so "now" is one that is listening. The pills are one width, whatever they say, wider on a
-wide window, with the time at the end in two or three characters: as wide as their words, each
-change to one moved all those after it.
+it goes back to when it was last heard from. One following the room asks again every half minute, so
+one heard from now, with nothing said, is listening, and says so. The pills are one width, whatever
+they say, with the time at the end in two or three characters: as wide as their words, each change to
+one moved all those after it. The cards are one height for the same reason, with two lines for it.
 
 **The browser follows it on the event stream it already has, and an agent with plain requests.**
 There is no socket. An agent works in one-off commands, where curl is everywhere and a socket

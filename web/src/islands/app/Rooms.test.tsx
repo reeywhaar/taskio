@@ -191,7 +191,7 @@ describe("Rooms", () => {
       "latenot joined yet",
       "taskiofixing the tests4m",
       "judge5m",
-      "buildernow",
+      "builderlisteningnow",
       "Invite agent",
     ]);
 

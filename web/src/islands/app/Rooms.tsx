@@ -55,7 +55,9 @@ export function Rooms({
 }) {
   const go = (route: Location["route"]) => onGo({ ...location, route });
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // Measured, for a room to know whether it has space for a column beside what is said: what is
+    // left of the window depends on the rail, which has three widths.
+    <div className="@container flex min-h-0 flex-1 flex-col">
       {location.route.name === "room" ? (
         <RoomView
           key={location.route.id}
@@ -404,26 +406,41 @@ function RoomView({
   const closed = room?.status === "closed";
 
   return (
-    <>
+    // Where what is said keeps 450px beside it, everything about the room is a column on the right,
+    // and what is said has the whole height. The rail is on the left already. The middle one of
+    // three, so it stands where every other page has its own once there is as much on its left.
+    <div className="flex min-h-0 flex-1 flex-col @beside:grid @beside:grid-cols-[minmax(0,1fr)_minmax(0,48rem)_minmax(16rem,1fr)] @beside:grid-rows-[minmax(0,1fr)_auto]">
       {/* One line, and the agents under it. Rename, Close and Delete stand on it where it is wide
           enough. On a phone they were a second row for things wanted once in a room's life, so
           there they are in a menu.
 
           It stays on a phone, where the page scrolls as one: a room opens at its end, and what the
           agents are doing was a whole conversation above it. A band of its own below, as the
-          list's toolbar has: what was said scrolls under it, and ran into the buttons. */}
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-3 pb-1.5 max-md:sticky max-md:top-0 max-md:z-20 max-md:bg-page md:px-6 md:pt-4">
-        <div className="flex items-center gap-2">
+          list's toolbar has: what was said scrolls under it, and ran into the buttons.
+
+          As a column: the title, the agents, and at the foot Close and Delete, level with the box
+          and away from Invite. Only the agents scroll when there are many. */}
+      <div
+        // A wheel over the column turns what is said, there being nothing else for it to turn.
+        onWheel={(e) => {
+          const list = (e.target as Element).closest("ul");
+          if (list && list.scrollHeight > list.clientHeight) return;
+          scroller.current?.scrollBy(0, e.deltaY);
+        }}
+        className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-3 pb-1.5 max-md:sticky max-md:top-0 max-md:z-20 max-md:bg-page md:px-6 md:pt-4 @beside:col-start-3 @beside:row-span-2 @beside:row-start-1 @beside:mx-0 @beside:grid @beside:max-w-70 @beside:grid-cols-[minmax(0,auto)_1fr] @beside:grid-rows-[auto_auto_minmax(0,1fr)_auto] @beside:pb-4 @beside:pl-0"
+      >
+        <div className="flex items-center gap-2 @beside:contents">
           <button
             type="button"
             aria-label="Rooms"
             title="Rooms"
             onClick={onBack}
-            className="-ml-1 shrink-0 rounded-md p-1 text-lg text-muted hover:bg-shade hover:text-fg"
+            // Not in the column: Rooms is on the rail beside it.
+            className="-ml-1 shrink-0 rounded-md p-1 text-lg text-muted hover:bg-shade hover:text-fg @beside:hidden"
           >
             <BackIcon />
           </button>
-          <h2 className="min-w-0 truncate text-lg font-semibold">
+          <h2 className="min-w-0 truncate text-lg font-semibold @beside:line-clamp-3 @beside:break-words @beside:whitespace-normal">
             {room?.title ?? " "}
           </h2>
           {room ? (
@@ -432,15 +449,17 @@ function RoomView({
               aria-label="Rename"
               title="Rename"
               onClick={() => setRenaming(true)}
-              className="shrink-0 rounded-md p-1 text-faint hover:text-fg max-md:hidden"
+              className="shrink-0 rounded-md p-1 text-faint hover:text-fg max-md:hidden @beside:ml-1 @beside:self-start @beside:justify-self-start"
             >
               <PencilIcon />
             </button>
           ) : null}
           {closed ? (
-            <span className="shrink-0 text-sm text-muted">closed</span>
+            <span className="shrink-0 text-sm text-muted @beside:col-span-2 @beside:row-start-2">
+              closed
+            </span>
           ) : null}
-          <span className="flex-1" />
+          <span className="flex-1 @beside:hidden" />
           {room ? (
             <>
               <div className="md:hidden">
@@ -478,7 +497,7 @@ function RoomView({
                   )}
                 </Menu>
               </div>
-              <div className="flex shrink-0 items-center gap-2 max-md:hidden">
+              <div className="flex shrink-0 items-center gap-2 max-md:hidden @beside:col-span-2 @beside:row-start-4 @beside:pt-3 @beside:*:flex-1">
                 <Button
                   size="compact"
                   disabled={status.isPending}
@@ -503,8 +522,11 @@ function RoomView({
         ) : null}
       </div>
 
-      <div ref={scroller} className="md:min-h-0 md:flex-1 md:overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-3 pt-0.5 pb-1 md:px-6 md:py-0.5">
+      <div
+        ref={scroller}
+        className="md:min-h-0 md:flex-1 md:overflow-y-auto @beside:col-span-2 @beside:col-start-1 @beside:row-start-1"
+      >
+        <div className="mx-auto w-full max-w-3xl px-3 pt-0.5 pb-1 md:px-6 md:py-0.5 @beside:mr-0 @beside:pt-4">
           {messages.isError ? (
             <p className="text-sm text-accent">
               What was said could not be loaded.{" "}
@@ -547,7 +569,7 @@ function RoomView({
       {room && !closed ? (
         <Composer id={id} handle={box} onSent={toEnd} />
       ) : room ? (
-        <p className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-1.5 pb-4 text-sm text-muted md:px-6">
+        <p className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-1.5 pb-4 text-sm text-muted md:px-6 @beside:col-start-2 @beside:row-start-2">
           This room is closed. Reopen it to say something.
         </p>
       ) : null}
@@ -567,7 +589,7 @@ function RoomView({
           />
         </>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -581,7 +603,8 @@ function brief(at: number): string {
 }
 
 /**
- * Who has been let in, each with a way to let them go.
+ * Who has been let in, each with a way to let them go: pills in a row, or cards in the column a
+ * room has where there is space for one, which read whole what a pill cuts short.
  *
  * An agent that stopped listening says nothing about it: the room goes on looking the same and
  * nobody answers, so each says when it was last heard from. Asked again every few seconds, because
@@ -610,7 +633,7 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
     // raised thing casts.
     <ul
       aria-label="Agents"
-      className="mt-1 flex gap-1.5 py-1 max-md:-mx-3 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] md:flex-wrap max-md:[&::-webkit-scrollbar]:hidden"
+      className="mt-1 flex gap-1.5 py-1 max-md:-mx-3 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] md:flex-wrap max-md:[&::-webkit-scrollbar]:hidden @beside:col-span-2 @beside:row-start-3 @beside:-mx-2 @beside:min-h-0 @beside:flex-col @beside:flex-nowrap @beside:gap-2 @beside:overflow-y-auto @beside:px-2"
     >
       {agents.map((agent) => (
         <li
@@ -623,9 +646,9 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
               : undefined
           }
           // One width, whatever it says: as wide as its words, every change to one of them moved
-          // all those after it. Wider where there is room, so that most are read whole, and two
-          // with Invite after them still make one line.
-          className="raised flex h-7 w-56 lg:w-70 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted"
+          // all those after it. A card is as tall whatever it says, for the same reason: its name,
+          // and two lines of what it is doing. Its corners are every card's, and not a pill's.
+          className="raised flex h-7 w-56 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted @beside:grid @beside:h-auto @beside:w-full @beside:grid-cols-[minmax(0,1fr)_auto_auto] @beside:gap-y-0.5 @beside:rounded-lg @beside:[corner-shape:squircle]! @beside:py-2 @beside:pr-2 @beside:pl-3"
         >
           {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
               it is let back in with a new invitation. */}
@@ -635,21 +658,25 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
             title="Drop"
             disabled={drop.isPending}
             onClick={() => drop.mutate(agent.id)}
-            className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg"
+            className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg @beside:col-start-3 @beside:row-start-1 @beside:h-auto @beside:rounded-md @beside:p-1"
           >
             {/* Heavier, or at this size its lines are thinner than a dialog's cross. */}
             <CrossIcon className="size-3.5" strokeWidth={3} />
           </button>
-          <span className="max-w-24 shrink-0 truncate text-fg">
+          <span className="max-w-24 shrink-0 truncate text-fg @beside:col-start-1 @beside:row-start-1 @beside:max-w-none @beside:text-sm">
             {agent.label}
           </span>
           {/* What it is doing says more than that it is there, and since when says whether to
-              believe it. With nothing said, when it was last heard from. */}
-          <span className="min-w-0 flex-1 truncate">
-            {agent.last_used_at ? agent.status : "not joined yet"}
+              believe it. With nothing said, when it was last heard from: one that follows the room
+              asks again every half minute, so heard from now is listening. */}
+          <span className="min-w-0 flex-1 truncate @beside:col-span-3 @beside:row-start-2 @beside:line-clamp-2 @beside:h-8 @beside:leading-4 @beside:break-words @beside:whitespace-normal">
+            {!agent.last_used_at
+              ? "not joined yet"
+              : agent.status ||
+                (brief(agent.last_used_at) === "now" ? "listening" : "")}
           </span>
           {agent.last_used_at ? (
-            <span className="shrink-0 text-faint tabular-nums">
+            <span className="shrink-0 text-faint tabular-nums @beside:col-start-2 @beside:row-start-1">
               {brief(
                 agent.status && agent.status_at
                   ? agent.status_at
@@ -665,7 +692,7 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
           type="button"
           aria-haspopup="dialog"
           onClick={onInvite}
-          className="inline-flex h-7 items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 text-xs whitespace-nowrap text-muted hover:border-faint hover:text-fg"
+          className="inline-flex h-7 items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 text-xs whitespace-nowrap text-muted hover:border-faint hover:text-fg @beside:h-8 @beside:w-full @beside:justify-center @beside:rounded-lg @beside:[corner-shape:squircle]!"
         >
           <PlusIcon strokeWidth={3} /> Invite agent
         </button>

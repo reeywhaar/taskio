@@ -61,6 +61,13 @@
   --color-brand-ink: #ffffff;
   --color-accent: #b91c1c;
   --color-warn: #b45309;
+
+  /*
+   * How wide a room is when its title, agents and buttons go in a column beside what is said:
+   * 256px for the column, the page's 24 either side, and 450 for a message, under which the
+   * column folds into the lines over it.
+   */
+  --container-beside: 47.125rem;
 }
 
 /*
