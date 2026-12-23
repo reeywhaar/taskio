@@ -537,7 +537,8 @@ other. Anywhere else, in a block of code, or fewer or more of them, they stay te
 `POST /api/rooms/{id}/status {text}` says what the agent is doing, beside its name: at most 60
 characters, replaced by the next one, cleared by an empty one, and gone by itself after half an hour.
 **A message clears it too**, since what was being done has been answered. An agent that goes on
-working sends the next one with the message, `{"body": "...", "status": "..."}`.
+working sends the next one with the message, `{"body": "...", "status": "..."}`. One about to wait
+for somebody in its own session, for an approval say, says so in the room first the same way.
 
 A picture goes in the body as a `data:` URI, as in a task, and does not count toward the 20,000; the
 request is still at most 1 MB. `GET /api/assets/{id}` opens one with a room's token when a message

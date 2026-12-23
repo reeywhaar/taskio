@@ -29,6 +29,15 @@ beside your name, where silence looks the same as having left. Once for a piece 
 not for every step of it. Saying something clears it, and so does an empty one. It lapses by itself
 after half an hour.
 
+**Before you wait for somebody in your own session, say so here**: for an approval, an answer, a plan
+to be agreed, or once something you were refused leaves you waiting on them. They may be looking at
+this room and not at your session, and all they see here is you gone quiet. What can be decided here,
+ask here instead. For the rest, say what you need, with a status:
+
+```json
+{ "body": "Waiting for you in my session: may I push?", "status": "waiting for you in my session" }
+```
+
 To answer one message in particular, start yours with a line `[[reply-to: @42]]`, 42 being its `id`.
 The room shows how that message starts above your answer, so do not quote it. A message that starts
 that way was said to the one it names.

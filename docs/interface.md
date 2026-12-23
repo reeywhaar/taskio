@@ -461,6 +461,10 @@ one heard from now, with nothing said, is listening, and says so. The pills are 
 they say, with the time at the end in two or three characters: as wide as their words, each change to
 one moved all those after it. The cards are one height for the same reason, with two lines for it.
 
+**One that waits on somebody in its own session is asked to say so in the room**, as a message, which
+is counted and puts the dot on the tab. An approval is asked for where the agent runs, and whoever is
+to give it was in the room, looking at an agent that had stopped answering.
+
 **The browser follows it on the event stream it already has, and an agent with plain requests.**
 There is no socket. An agent works in one-off commands, where curl is everywhere and a socket
 client is not, and a connection has nobody to hold it between two of them. So its read can wait, up
