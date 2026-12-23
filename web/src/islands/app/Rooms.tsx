@@ -12,7 +12,8 @@ import {
   postRoomMessage,
   type RoomInvite,
 } from "@app/api/actions/rooms";
-import type { Room, RoomMessage } from "@app/api/types";
+import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
+import type { Room, RoomMessage, Token } from "@app/api/types";
 import { ago } from "@app/ago";
 import { copy } from "@app/clipboard";
 import { Button } from "@app/components/Button";
@@ -20,7 +21,12 @@ import { useConfirm } from "@app/components/Confirm";
 import { Dialog } from "@app/components/Dialog";
 import { Field } from "@app/components/Field";
 import { TextField } from "@app/components/TextField";
-import { CheckIcon, CopyIcon, PencilIcon } from "@app/components/icons/Icon";
+import {
+  CheckIcon,
+  CopyIcon,
+  CrossIcon,
+  PencilIcon,
+} from "@app/components/icons/Icon";
 import { Preview } from "@app/islands/app/Preview";
 import type { Location } from "@app/islands/app/route";
 
@@ -369,6 +375,7 @@ function RoomView({
             </>
           ) : null}
         </div>
+        {room && !closed ? <Agents room={id} /> : null}
       </div>
 
       <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
@@ -430,6 +437,70 @@ function RoomView({
         </>
       ) : null}
     </>
+  );
+}
+
+/**
+ * How long since an agent's last request before it is no longer here. One following the room asks
+ * again within half a minute, which is the longest a read waits, so twice that is a miss and not
+ * just a slow answer.
+ */
+const HERE = 60;
+
+/** Whether an agent is listening, or when it last was. */
+function presence(token: Token): string {
+  if (!token.last_used_at) return "not joined yet";
+  return Date.now() / 1000 - token.last_used_at < HERE
+    ? "here"
+    : `seen ${ago(token.last_used_at)}`;
+}
+
+/**
+ * Who has been let in, each with a way to let them go.
+ *
+ * An agent that stopped listening says nothing about it: the room goes on looking the same and
+ * nobody answers, so each says whether it is here. Asked again every few seconds, because being
+ * seen is not a change anybody is told of.
+ */
+function Agents({ room }: { room: string }) {
+  const client = useQueryClient();
+  const tokens = useQuery({
+    queryKey: qk.tokens,
+    queryFn: getTokens,
+    refetchInterval: 15_000,
+  });
+  const drop = useMutation({
+    mutationFn: deleteTokensById,
+    onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
+  });
+  const agents = (tokens.data?.tokens ?? []).filter(
+    (token) => token.room === room && !token.revoked_at,
+  );
+  if (agents.length === 0) return null;
+  return (
+    <ul aria-label="Agents" className="mt-2 flex flex-wrap gap-1.5">
+      {agents.map((agent) => (
+        <li
+          key={agent.id}
+          className="raised flex h-7 max-w-full items-center rounded-full bg-bg text-xs text-muted"
+        >
+          {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
+              it is let back in with a new invitation. */}
+          <button
+            type="button"
+            aria-label={`Drop ${agent.label}`}
+            title="Drop"
+            disabled={drop.isPending}
+            onClick={() => drop.mutate(agent.id)}
+            className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg"
+          >
+            <CrossIcon className="size-3.5" />
+          </button>
+          <span className="min-w-0 truncate pl-1 text-fg">{agent.label}</span>
+          <span className="shrink-0 pr-2.5 pl-1.5">{presence(agent)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

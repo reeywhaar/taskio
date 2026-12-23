@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,7 +7,8 @@ import {
   postRoomInvite,
   postRoomMessage,
 } from "@app/api/actions/rooms";
-import type { Room, RoomMessage } from "@app/api/types";
+import { deleteTokensById } from "@app/api/actions/tokens";
+import type { Room, RoomMessage, Token } from "@app/api/types";
 import { Rooms } from "@app/islands/app/Rooms";
 import type { Location } from "@app/islands/app/route";
 import { mount } from "@app/test/harness";
@@ -17,6 +18,12 @@ const DONE = "rm_01kc0000000000000000000002";
 
 let rooms: Room[] = [];
 let messages: RoomMessage[] = [];
+let tokens: Token[] = [];
+
+vi.mock("@app/api/actions/tokens", () => ({
+  getTokens: () => Promise.resolve({ tokens }),
+  deleteTokensById: vi.fn(() => Promise.resolve()),
+}));
 
 vi.mock("@app/api/actions/rooms", () => ({
   getRooms: () => Promise.resolve({ rooms }),
@@ -53,6 +60,7 @@ const at = (route: Location["route"]): Location => ({
 describe("Rooms", () => {
   beforeEach(() => {
     rooms = [room(PLANNING, "Planning"), room(DONE, "Done with", true)];
+    tokens = [];
     messages = [
       {
         id: 1,
@@ -111,6 +119,32 @@ describe("Rooms", () => {
     await waitFor(() =>
       expect(postRoomMessage).toHaveBeenCalledWith(PLANNING, "On it."),
     );
+  });
+
+  it("lists who is in the room and whether they are here, and drops one", async () => {
+    const now = Date.now() / 1000;
+    const agent = (id: string, more: Partial<Token>) =>
+      ({ id, label: id, room: PLANNING, revoked_at: null, ...more }) as Token;
+    tokens = [
+      agent("builder", { last_used_at: now - 20 }),
+      agent("judge", { last_used_at: now - 300 }),
+      agent("late", { last_used_at: null }),
+      agent("elsewhere", { room: DONE, last_used_at: now }),
+      agent("let go", { revoked_at: now, last_used_at: now }),
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const list = await screen.findByRole("list", { name: "Agents" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["builderhere", "judgeseen 5 mins ago", "latenot joined yet"]);
+
+    fireEvent.click(within(list).getByRole("button", { name: "Drop judge" }));
+    await waitFor(() => expect(deleteTokensById).toHaveBeenCalled());
+    expect(vi.mocked(deleteTokensById).mock.calls[0]![0]).toBe("judge");
   });
 
   it("renames a room from the title it has", async () => {

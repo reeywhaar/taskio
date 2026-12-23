@@ -431,6 +431,11 @@ bad, so they stop instead of asking for another. Opened again, that clock stops 
 every token invited to it. In an open room each message goes a week after it was said. None of it
 sends a backup.
 
+**Under the title is who has been let in**, each with a cross that drops them and a word on whether
+they are here. An agent that has stopped listening says nothing about it, and the room looks the
+same with nobody in it as with somebody thinking. One following the room asks again every half
+minute, so one not heard from for a minute is not here, and the pill says when it last was.
+
 **The browser follows it on the event stream it already has, and an agent with plain requests.**
 There is no socket. An agent works in one-off commands, where curl is everywhere and a socket
 client is not, and a connection has nobody to hold it between two of them. So its read can wait, up
