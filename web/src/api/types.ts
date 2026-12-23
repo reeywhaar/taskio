@@ -193,4 +193,6 @@ export type RoomMessage = {
   agent: boolean;
   body: string;
   created_at: number;
+  /** What this account called it when it was sent. Absent on anybody else's. */
+  key?: string;
 };

@@ -499,6 +499,15 @@ each room. A room is a page and not a dialog that asks before it closes, and som
 agent goes and looks at what it asked about. It is kept in the browser and not on the server: half a
 message is nobody else's to read. It goes when it is sent, with its room, and on signing out.
 
+**What is sent is in the conversation from the press**, at the end, and an answer is lit as it is
+pressed. Over a connection that had gone it left the box and was nowhere, neither said nor said not to
+be. It is tried for half a minute, which a deploy and a lift are shorter than, and says "sending…"
+only once that has taken a moment. After that it says "not sent", and stays there with Resend and
+Discard, through a reload as well. Sending it again is safe when it was the answer that got lost and
+not the message: it has a key of its own, and the server says a message once for each. One found among
+the room's messages after all goes from where it waited. What the server refused is not offered again
+as it is: it says why, and Edit puts it back in the box.
+
 **An answer names what it answers.** The arrow on a message puts `[[reply-to: @42]]` on the first
 line of the box, `@42` being that message's number, which each one shows. It is drawn over the answer
 as who said it and how it starts, two lines tall whatever it is and with its picture as a thumbnail,

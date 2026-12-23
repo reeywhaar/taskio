@@ -533,6 +533,16 @@ textarea {
   text-decoration: none;
 }
 
+/* Said of something nearly always over before it could be read: it comes only once it has lasted. */
+.late {
+  animation: late 0.2s 0.5s both;
+}
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+
 /* A message's number in a room, which goes to it. Drawn as a task's id is, so it points the same. */
 button.mention {
   cursor: pointer;

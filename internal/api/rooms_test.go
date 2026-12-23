@@ -172,6 +172,38 @@ func TestRevokingAnAgentEndsTheReadItIsWaitingOn(t *testing.T) {
 	}
 }
 
+// Sent again under its key, a message is said once, and whoever said it finds it by that key: nobody
+// else is shown it.
+func TestAMessagesKeyIsItsSenders(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	say := "/api/rooms/" + room + "/messages"
+	for range 2 {
+		if m := c.json(c.do("POST", say, `{"body":"Mine","key":"k1"}`)); m["key"] != "k1" || m["id"] != 1.0 {
+			t.Errorf("the account's = %v", m)
+		}
+		if m := a.json(a.do("POST", say, `{"body":"Theirs","key":"k1"}`)); m["key"] != "k1" || m["id"] != 2.0 {
+			t.Errorf("the agent's = %v", m)
+		}
+	}
+	keys := func(list any) string {
+		out := ""
+		for _, m := range list.([]any) {
+			key, _ := m.(map[string]any)["key"].(string)
+			out += "[" + key + "]"
+		}
+		return out
+	}
+	if got := keys(c.json(c.do("GET", say, ""))["messages"]); got != "[k1][]" {
+		t.Errorf("the account reads the keys %s", got)
+	}
+	if got := keys(a.json(a.do("GET", say, ""))["messages"]); got != "[][k1]" {
+		t.Errorf("the agent reads the keys %s", got)
+	}
+}
+
 // A muted agent says nothing and is told nothing, a read it is waiting on included, and goes on
 // listening; let speak again, it is given what it missed.
 func TestAMutedAgentIsToldNothingUntilItMaySpeak(t *testing.T) {

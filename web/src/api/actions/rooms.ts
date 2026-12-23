@@ -37,10 +37,17 @@ export async function getAllRoomMessages(id: string): Promise<RoomMessage[]> {
   }
 }
 
-export const postRoomMessage = (id: string, body: string) =>
+/** Says something, once for each key however many times it is sent. */
+export const postRoomMessage = (
+  id: string,
+  body: string,
+  key: string,
+  signal?: AbortSignal,
+) =>
   request<RoomMessage>(`/api/rooms/${id}/messages`, {
     method: "POST",
-    body: { body },
+    body: { body, key },
+    signal,
   });
 
 /** Says the room has been read as far as this message. */

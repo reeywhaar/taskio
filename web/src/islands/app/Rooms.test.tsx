@@ -12,7 +12,9 @@ import {
 import { postAssets } from "@app/api/actions/assets";
 import { deleteTokensById, patchTokensById } from "@app/api/actions/tokens";
 import type { Room, RoomMessage, Token } from "@app/api/types";
+import { ApiError } from "@app/api/transport";
 import { Rooms } from "@app/islands/app/Rooms";
+import { keepUnsentOf } from "@app/outbox";
 import type { Location } from "@app/islands/app/route";
 import { mount } from "@app/test/harness";
 
@@ -24,6 +26,9 @@ let messages: RoomMessage[] = [];
 let tokens: Token[] = [];
 
 vi.mock("@app/api/actions/assets", () => ({ postAssets: vi.fn() }));
+vi.mock("@app/api/actions/auth", () => ({
+  getAuthMe: () => Promise.resolve({ username: "misha" }),
+}));
 vi.mock("@app/api/actions/tokens", () => ({
   getTokens: () => Promise.resolve({ tokens }),
   deleteTokensById: vi.fn(() => Promise.resolve()),
@@ -38,7 +43,7 @@ vi.mock("@app/api/actions/rooms", () => ({
   ),
   patchRoom: vi.fn(() => Promise.resolve({})),
   deleteRoom: vi.fn(() => Promise.resolve()),
-  postRoomMessage: vi.fn(() => Promise.resolve({})),
+  postRoomMessage: vi.fn(),
   postRoomRead: vi.fn(() => Promise.resolve()),
   postRoomInvite: vi.fn(() =>
     Promise.resolve({
@@ -91,6 +96,16 @@ const paste = (box: HTMLElement, name: string) =>
   fireEvent.paste(box, {
     clipboardData: { files: [new File(["x"], name, { type: "image/png" })] },
   });
+/** A message the server takes: it is among the room's from then on, under its key. */
+const taken = (_: string, body: string, key: string) => {
+  const id = (messages.at(-1)?.id ?? 0) + 1;
+  const sent = { ...say(id, body), author: "misha", agent: false, key };
+  messages = [...messages, sent];
+  return Promise.resolve(sent);
+};
+/** What was sent and to where, whatever it was called. */
+const sent = () =>
+  vi.mocked(postRoomMessage).mock.calls.map((call) => call.slice(0, 2));
 const answer = (name: string) => screen.getByRole("button", { name });
 const lit = () =>
   screen
@@ -102,6 +117,8 @@ const pressSend = () =>
 describe("Rooms", () => {
   beforeEach(() => {
     localStorage.clear();
+    keepUnsentOf([]);
+    vi.mocked(postRoomMessage).mockReset().mockImplementation(taken);
     rooms = [room(PLANNING, "Planning"), room(DONE, "Done with", true)];
     tokens = [];
     messages = [
@@ -185,8 +202,13 @@ describe("Rooms", () => {
     fireEvent.change(box, { target: { value: "On it." } });
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     await waitFor(() =>
-      expect(postRoomMessage).toHaveBeenCalledWith(PLANNING, "On it."),
+      expect(
+        screen.getByText("On it.").closest("[data-message]"),
+      ).not.toBeNull(),
     );
+    expect(sent()).toEqual([[PLANNING, "On it."]]);
+    expect((box as HTMLTextAreaElement).value).toBe("");
+    expect(screen.queryByText("sending…")).toBeNull();
   });
 
   it("lists who is in the room and what each is doing or when it was heard from, and drops one", async () => {
@@ -287,10 +309,7 @@ describe("Rooms", () => {
 
     fireEvent.click(within(list).getByRole("button", { name: "Poke gone" }));
     await waitFor(() =>
-      expect(postRoomMessage).toHaveBeenCalledWith(
-        PLANNING,
-        "@gone, are you here?",
-      ),
+      expect(sent()).toEqual([[PLANNING, "@gone, are you here?"]]),
     );
   });
 
@@ -323,7 +342,6 @@ describe("Rooms", () => {
 
   it("puts a picture in the text, as a task does, and sends it once it is up", async () => {
     const shot = upload();
-    vi.mocked(postRoomMessage).mockClear();
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
@@ -333,22 +351,19 @@ describe("Rooms", () => {
     paste(box, "shot.png");
     await waitFor(() => expect(box.value).toContain("uploading-"));
     pressSend();
-    await new Promise((r) => setTimeout(r, 20));
+    // Out of the box, and in the conversation without waiting for it.
+    expect(await screen.findByText(/Uploading shot.png/)).toBeDefined();
     expect(postRoomMessage).not.toHaveBeenCalled();
 
     shot.land({ url: "/api/assets/a_1", image: true });
     await waitFor(() =>
-      expect(postRoomMessage).toHaveBeenCalledWith(
-        PLANNING,
-        "![shot.png](/api/assets/a_1)",
-      ),
+      expect(sent()).toEqual([[PLANNING, "![shot.png](/api/assets/a_1)"]]),
     );
-    await waitFor(() => expect(box.value).toBe(""));
+    expect(box.value).toBe("");
   });
 
   it("sends nothing when the picture was all there was and it failed", async () => {
     const shot = upload();
-    vi.mocked(postRoomMessage).mockClear();
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
@@ -359,8 +374,12 @@ describe("Rooms", () => {
     );
     pressSend();
     shot.fail(new Error("Out of storage."));
-    expect(await screen.findByText(/nothing left to send/)).toBeDefined();
+    expect(await screen.findByText(/nothing else to send/)).toBeDefined();
     expect(postRoomMessage).not.toHaveBeenCalled();
+    // There is nothing in it to send again or to change.
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByText("not sent")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Resend" })).toBeNull();
   });
 
   it("answers a message by its number, one at a time, keeping what is typed", async () => {
@@ -409,7 +428,6 @@ describe("Rooms", () => {
   });
 
   it("keeps what was typed for when the room is opened again", async () => {
-    vi.mocked(postRoomMessage).mockClear();
     const open = async (id: string) => {
       const { unmount } = mount(
         <Rooms location={at({ name: "room", id })} onGo={vi.fn()} />,
@@ -428,27 +446,19 @@ describe("Rooms", () => {
 
     const again = await open(PLANNING);
     expect(again.box.value).toBe("Half a thought");
-    // One that was not sent is still there, and one that was is not, though the room was left while
-    // it was on its way.
-    vi.mocked(postRoomMessage).mockRejectedValueOnce(new Error("No network"));
+    // Sent, it is not half a thought, though the room was left while it was on its way.
     pressSend();
-    await screen.findByText("No network");
     again.unmount();
-    const third = await open(PLANNING);
-    expect(third.box.value).toBe("Half a thought");
-    pressSend();
-    third.unmount();
-    await waitFor(() => expect(postRoomMessage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(postRoomMessage).toHaveBeenCalledOnce());
     expect((await open(PLANNING)).box.value).toBe("");
   });
 
   it("does not offer again what was sent with a picture on its way", async () => {
     const shot = upload();
-    let sent!: () => void;
-    vi.mocked(postRoomMessage).mockClear();
+    let answered!: () => void;
     vi.mocked(postRoomMessage).mockReturnValueOnce(
       new Promise((resolve) => {
-        sent = () => resolve({} as RoomMessage);
+        answered = () => resolve({} as RoomMessage);
       }),
     );
     const view = async () => {
@@ -462,12 +472,11 @@ describe("Rooms", () => {
     paste(first.box, "hat.png");
     await waitFor(() => expect(first.box.value).toContain("uploading-"));
     pressSend();
-    // It lands, the box takes its address, and the room is left before the message is answered.
+    // It lands, and the room is left before the message is answered.
     shot.land({ url: "/api/assets/a_hat", image: true });
     await waitFor(() => expect(postRoomMessage).toHaveBeenCalled());
-    await waitFor(() => expect(first.box.value).toContain("/api/assets/a_hat"));
     first.unmount();
-    sent();
+    answered();
     await waitFor(() => expect(localStorage.length).toBe(0));
     expect((await view()).box.value).toBe("");
   });
@@ -496,12 +505,6 @@ describe("Rooms", () => {
     const asked = "Keep the old one?\n[[answer: Yes]]\n[[answer: No]]";
     // The account's own offers nothing: nobody is there to press it.
     messages = [say(7, asked), { ...say(8, asked), agent: false }];
-    vi.mocked(postRoomMessage).mockClear();
-    vi.mocked(postRoomMessage).mockImplementation((_, body) => {
-      const sent = { ...say(9 + messages.length, body), agent: false };
-      messages = [...messages, sent];
-      return Promise.resolve(sent);
-    });
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
@@ -509,21 +512,38 @@ describe("Rooms", () => {
     expect(answer("Yes").getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(answer("Yes"));
+    // As it is pressed, and not once it has arrived.
+    expect(lit()).toEqual(["Yes"]);
     await waitFor(() =>
-      expect(postRoomMessage).toHaveBeenLastCalledWith(
-        PLANNING,
-        "[[reply-to: @7]]\nYes",
-      ),
+      expect(sent()).toEqual([[PLANNING, "[[reply-to: @7]]\nYes"]]),
     );
-    await waitFor(() => expect(lit()).toEqual(["Yes"]));
     // Again is the same answer, and another takes its place.
     fireEvent.click(answer("Yes"));
     fireEvent.click(answer("No"));
     await waitFor(() => expect(lit()).toEqual(["No"]));
     await waitFor(() => expect(postRoomMessage).toHaveBeenCalledTimes(2));
-    vi.mocked(postRoomMessage).mockImplementation(
-      () => Promise.resolve({}) as never,
+  });
+
+  it("gives back what was refused, with the reason, over what was typed since", async () => {
+    vi.mocked(postRoomMessage).mockRejectedValueOnce(
+      new ApiError(400, "invalid", "That message is longer than 20000 bytes."),
     );
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const box = (await screen.findByRole("textbox", {
+      name: "Message",
+    })) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Too long." } });
+    pressSend();
+    expect(await screen.findByText(/longer than 20000 bytes/)).toBeDefined();
+    expect(screen.getByText("not sent")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Resend" })).toBeNull();
+    fireEvent.change(box, { target: { value: "And this." } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(box.value).toBe("Too long.\n\nAnd this."));
+    expect(screen.queryByText("not sent")).toBeNull();
+    expect(postRoomMessage).toHaveBeenCalledOnce();
   });
 
   it("keeps an answer lit when more is said to it, from wherever it was given", async () => {

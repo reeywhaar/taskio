@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { getAuthMe } from "@app/api/actions/auth";
 import { qk } from "@app/api/keys";
 import {
   deleteRoom,
@@ -9,7 +10,6 @@ import {
   patchRoom,
   postRoom,
   postRoomInvite,
-  postRoomMessage,
   postRoomRead,
   type RoomInvite,
 } from "@app/api/actions/rooms";
@@ -23,6 +23,7 @@ import { ago } from "@app/ago";
 import { readAnswers } from "@app/answers";
 import { copy } from "@app/clipboard";
 import { excerpt } from "@app/markdown";
+import { useOutbox, type Unsent } from "@app/outbox";
 import { readReply, writeReply } from "@app/replyTo";
 import { Button } from "@app/components/Button";
 import { useConfirm } from "@app/components/Confirm";
@@ -431,19 +432,36 @@ function RoomView({
 
   const box = useRef<EditorHandle>(null);
 
+  const me = useQuery({ queryKey: qk.me, queryFn: getAuthMe });
+  const outbox = useOutbox(id, messages.data);
+  // What was said, and what is on its way to being: an answer is lit as it is pressed.
+  const talk: RoomMessage[] = [
+    ...(messages.data ?? []),
+    ...outbox.unsent
+      .filter((m) => m.state === "sending" || m.state === "sent")
+      .map((m) => ({
+        id: Number.MAX_SAFE_INTEGER,
+        author: "",
+        agent: false,
+        body: m.body,
+        created_at: m.at / 1000,
+      })),
+  ];
+
   /** The last of a message's answers the account gave it, pressed or typed, and from wherever.
    *  Something more said to it afterwards does not take that back. */
   const picked = (to: number, answers: string[]) => {
-    const given = messages.data
-      ?.filter((m) => !m.agent && readReply(m.body).to === to)
+    const given = talk
+      .filter((m) => !m.agent && readReply(m.body).to === to)
       .map((m) => readReply(m.body).text.trim())
       .filter((text) => answers.some((answer) => same(answer, text)))
       .at(-1);
     return given && answers.find((answer) => same(answer, given));
   };
   // What somebody says themselves is always brought into view.
-  const toEnd = () => {
+  const say = (body: string) => {
     atEnd.current = true;
+    outbox.say(body);
   };
 
   if (missing) {
@@ -590,9 +608,9 @@ function RoomView({
         {room && !closed ? (
           <Agents
             room={id}
-            messages={messages.data ?? []}
+            messages={talk}
             onInvite={() => setInviting(true)}
-            onSaid={toEnd}
+            onSay={say}
             className="mt-1 flex-wrap gap-1.5 py-1 max-md:hidden @beside:col-span-2 @beside:row-start-3 @beside:-mx-2 @beside:min-h-0 @beside:flex-col @beside:flex-nowrap @beside:gap-2 @beside:overflow-y-auto @beside:px-2"
           />
         ) : null}
@@ -613,7 +631,7 @@ function RoomView({
                 Try again
               </button>
             </p>
-          ) : messages.data?.length === 0 ? (
+          ) : messages.data?.length === 0 && !outbox.unsent.length ? (
             <p className="text-sm text-muted">
               Nothing said yet.
               {closed ? "" : " Invite an agent, or say something."}
@@ -626,9 +644,8 @@ function RoomView({
                   message={m}
                   find={(n) => messages.data.find((each) => each.id === n)}
                   onTask={onTask}
-                  room={id}
                   picked={picked}
-                  onSaid={room && !closed ? toEnd : undefined}
+                  onSay={room && !closed ? say : undefined}
                   onReply={
                     room && !closed
                       ? () =>
@@ -637,13 +654,38 @@ function RoomView({
                   }
                 />
               ))}
+              {/* Once the messages are there, which is what says whether one arrived after all. */}
+              {messages.data &&
+                outbox.unsent.map((m) => (
+                  <OnItsWay
+                    key={m.key}
+                    message={m}
+                    author={me.data?.username ?? ""}
+                    find={(n) => messages.data.find((each) => each.id === n)}
+                    onTask={onTask}
+                    onResend={() => outbox.resend(m)}
+                    onDiscard={() => outbox.discard(m)}
+                    onEdit={
+                      room && !closed
+                        ? () => {
+                            outbox.discard(m);
+                            box.current?.rewrite((text) =>
+                              [m.body, readReply(text).text]
+                                .filter((part) => part.trim())
+                                .join("\n\n"),
+                            );
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
             </ol>
           )}
         </div>
       </div>
 
       {room && !closed ? (
-        <Composer id={id} handle={box} onSent={toEnd} />
+        <Composer id={id} handle={box} onSend={say} />
       ) : room ? (
         <p className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-1.5 pb-4 text-sm text-muted md:px-6 @beside:col-start-2 @beside:row-start-2">
           This room is closed. Reopen it to say something.
@@ -660,9 +702,9 @@ function RoomView({
           >
             <Agents
               room={id}
-              messages={messages.data ?? []}
+              messages={talk}
               onInvite={() => setInviting(true)}
-              onSaid={toEnd}
+              onSay={say}
               cards
               className="flex-col gap-2"
             />
@@ -764,14 +806,14 @@ function Agents({
   room,
   messages,
   onInvite,
-  onSaid,
+  onSay,
   cards = false,
   className,
 }: {
   room: string;
   messages: RoomMessage[];
   onInvite: () => void;
-  onSaid: () => void;
+  onSay: (body: string) => void;
   /** Cards wherever it is, and not only in the column. */
   cards?: boolean;
   className: string;
@@ -786,13 +828,6 @@ function Agents({
     mutationFn: (agent: Token) =>
       patchTokensById(agent.id, { muted: !agent.muted_at }),
     onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
-  });
-  const ask = useMutation({
-    mutationFn: (name: string) => postRoomMessage(room, poke(name)),
-    onSuccess: () => {
-      onSaid();
-      return client.invalidateQueries({ queryKey: qk.rooms });
-    },
   });
   return (
     <ul
@@ -849,8 +884,7 @@ function Agents({
                 type="button"
                 aria-label={`Poke ${agent.label}`}
                 title="Ask whether it is here"
-                disabled={ask.isPending}
-                onClick={() => ask.mutate(agent.label)}
+                onClick={() => onSay(poke(agent.label))}
                 className="shrink-0 pl-1 text-faint opacity-70 hover:text-fg hover:opacity-100 disabled:opacity-50 card:col-start-2 card:row-start-1 card:justify-self-start card:pl-0"
               >
                 poke
@@ -951,20 +985,18 @@ function Message({
   message,
   find,
   onTask,
-  room,
   picked,
-  onSaid,
+  onSay,
   onReply,
 }: {
   message: RoomMessage;
-  room: string;
   /** Another of the room's messages, by its number. */
   find: (id: number) => RoomMessage | undefined;
   onTask: (id: string) => void;
   /** Which of a message's answers the account gave it. */
   picked: (to: number, answers: string[]) => string | undefined;
-  /** One of the answers it offers was sent. Left out where nothing more can be said. */
-  onSaid?: () => void;
+  /** Says one of the answers it offers. Left out where nothing more can be said. */
+  onSay?: (body: string) => void;
   /** Answers it. Left out where nothing more can be said. */
   onReply?: () => void;
 }) {
@@ -1014,12 +1046,79 @@ function Message({
       ) : null}
       {answers.length > 0 ? (
         <Answers
-          room={room}
-          to={message.id}
           answers={answers}
           picked={picked(message.id, answers)}
-          onSaid={onSaid}
+          onPick={onSay && ((answer) => onSay(writeReply(message.id, answer)))}
         />
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * What was sent and is not known to have arrived, where it will be once it has: at the end. The words
+ * for it come a moment late, since nearly every one is said before anybody could read them.
+ *
+ * One that did not get there is sent again as it is. One that was refused would be refused again, so
+ * it goes back in the box to be changed.
+ */
+function OnItsWay({
+  message,
+  author,
+  find,
+  onTask,
+  onResend,
+  onEdit,
+  onDiscard,
+}: {
+  message: Unsent;
+  author: string;
+  find: (id: number) => RoomMessage | undefined;
+  onTask: (id: string) => void;
+  onResend: () => void;
+  /** Left out where there is no box to put it in. */
+  onEdit?: () => void;
+  onDiscard: () => void;
+}) {
+  const { to, text } = readReply(message.body);
+  const lost = message.state === "failed" || message.state === "refused";
+  return (
+    <li data-still className="raised rounded-lg bg-bg px-3 py-2.5">
+      <div className="mb-1 flex items-center gap-2 text-xs">
+        <span className="font-semibold text-fg">{author}</span>
+        <span
+          role="status"
+          className={`ml-auto ${lost ? "text-accent" : "late text-faint"}`}
+        >
+          {lost ? "not sent" : "sending…"}
+        </span>
+      </div>
+      {to === undefined ? null : <Answered id={to} message={find(to)} />}
+      {text.trim() ? (
+        <Preview
+          source={text}
+          onMention={(id) => onTask(id)}
+          messages={{ has: (id) => find(id) !== undefined, show }}
+        />
+      ) : null}
+      {message.why ? (
+        <p className="mt-1 text-xs text-accent">{message.why}</p>
+      ) : null}
+      {lost ? (
+        <div className="mt-2.5 mb-0.5 flex flex-wrap items-center gap-2">
+          {message.state === "failed" ? (
+            <Button size="compact" onClick={onResend}>
+              Resend
+            </Button>
+          ) : onEdit && text.trim() ? (
+            <Button size="compact" onClick={onEdit}>
+              Edit
+            </Button>
+          ) : null}
+          <Button size="compact" variant="link" onClick={onDiscard}>
+            Discard
+          </Button>
+        </div>
       ) : null}
     </li>
   );
@@ -1033,51 +1132,31 @@ function Message({
  * slips. Answered only in other words, none is.
  */
 function Answers({
-  room,
-  to,
   answers,
   picked,
-  onSaid,
+  onPick,
 }: {
-  room: string;
-  to: number;
   answers: string[];
   picked?: string;
-  onSaid?: () => void;
+  onPick?: (answer: string) => void;
 }) {
-  const client = useQueryClient();
-  const send = useMutation({
-    mutationFn: (answer: string) =>
-      postRoomMessage(room, writeReply(to, answer)),
-    onSuccess: () => {
-      onSaid?.();
-      return client.invalidateQueries({ queryKey: qk.rooms });
-    },
-  });
-  // Lit as it is pressed: until the answer is back among the messages it is the one being sent.
-  const lit = send.isPending ? send.variables : picked;
   return (
     <div className="mt-2.5 mb-0.5 flex flex-wrap items-center gap-2">
       {answers.map((answer) => (
         <Button
           key={answer}
           size="compact"
-          variant={answer === lit ? "solid" : "quiet"}
-          aria-pressed={answer === lit}
-          disabled={!onSaid}
+          variant={answer === picked ? "solid" : "quiet"}
+          aria-pressed={answer === picked}
+          disabled={!onPick}
           onClick={() => {
-            if (answer !== lit && !send.isPending) send.mutate(answer);
+            if (answer !== picked) onPick?.(answer);
           }}
           className="max-w-full text-left"
         >
           {answer}
         </Button>
       ))}
-      {send.isError ? (
-        <span role="alert" className="text-xs text-accent">
-          That was not sent. Press it again.
-        </span>
-      ) : null}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { awaiting } from "@app/uploads";
+import { withoutLost } from "@app/uploads";
 
 /**
  * What was typed in a room and not sent, one for each room, kept through leaving it.
@@ -19,10 +19,8 @@ function attempt<T>(what: () => T, otherwise: T): T {
 }
 
 export function readDraft(room: string): string {
-  const text = attempt(() => localStorage.getItem(PREFIX + room), null) ?? "";
-  // An upload goes with the page it was started from. One that a reload cut off is not coming.
-  return text.replace(/!?\[[^\]\n]*\]\(uploading-\w+\)/g, (placeholder) =>
-    awaiting(placeholder) ? placeholder : "",
+  return withoutLost(
+    attempt(() => localStorage.getItem(PREFIX + room), null) ?? "",
   );
 }
 

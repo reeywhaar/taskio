@@ -53,16 +53,24 @@ type roomMessageBody struct {
 	Agent     bool   `json:"agent"`
 	Body      string `json:"body"`
 	CreatedAt int64  `json:"created_at"`
+	// Key is what the reader called it when it said it, and left out for anybody else.
+	Key string `json:"key,omitempty"`
 }
 
-func renderRoomMessage(m *store.RoomMessage) roomMessageBody {
-	return roomMessageBody{
+// renderRoomMessage is a message as a reader sees it, by the token it reads with, or empty for the
+// account.
+func renderRoomMessage(m *store.RoomMessage, reader string) roomMessageBody {
+	b := roomMessageBody{
 		ID:        m.ID,
 		Author:    m.Author,
 		Agent:     m.TokenID != "",
 		Body:      m.Body,
 		CreatedAt: m.CreatedAt.Unix(),
 	}
+	if m.TokenID == reader {
+		b.Key = m.Key
+	}
+	return b
 }
 
 // roomFail says a closed room is closed, rather than that a project was deleted, which is what a
@@ -212,6 +220,10 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
+	reader := ""
+	if tok := tokenOf(r); tok != nil {
+		reader = tok.ID
+	}
 	muted := isMuted(tokenOf(r))
 	for {
 		// A muted agent is answered as in a room where nobody speaks, so it goes on listening. It
@@ -227,7 +239,7 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			out := make([]roomMessageBody, 0, len(list))
 			texts := make([]string, 0, len(list))
 			for _, m := range list {
-				out = append(out, renderRoomMessage(m))
+				out = append(out, renderRoomMessage(m, reader))
 				texts = append(texts, m.Body)
 			}
 			body := map[string]any{"messages": out}
@@ -295,6 +307,8 @@ type roomMessageRequest struct {
 	Body string `json:"body"`
 	// Status is what an agent goes on to do, and saying something without one clears what it had.
 	Status string `json:"status"`
+	// Key is the sender's own name for it. Sent again under the same one, it is said once.
+	Key string `json:"key"`
 }
 
 // postRoomMessage says something in a room, as the account or as the agent whose invitation's
@@ -314,13 +328,14 @@ func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, CodeForbidden, "A status is an agent's.")
 		return
 	}
-	m, err := s.store.PostRoomMessage(r.Context(), principalOf(r).ID, r.PathValue("id"),
-		author, tokenID, req.Body, req.Status)
+	m, err := s.store.PostRoomMessage(r.Context(), principalOf(r).ID, r.PathValue("id"), store.RoomPost{
+		Author: author, TokenID: tokenID, Body: req.Body, Status: req.Status, Key: req.Key,
+	})
 	if err != nil {
 		s.roomFail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, renderRoomMessage(m))
+	writeJSON(w, http.StatusCreated, renderRoomMessage(m, tokenID))
 }
 
 type statusRequest struct {

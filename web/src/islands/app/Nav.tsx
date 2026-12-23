@@ -25,6 +25,7 @@ import {
 } from "@app/islands/app/ProjectDialog";
 import { markURI } from "@app/mark";
 import { href, title, type Location } from "@app/islands/app/route";
+import { keepUnsentOf } from "@app/outbox";
 import { keepDraftsOf } from "@app/roomDrafts";
 
 /**
@@ -148,7 +149,10 @@ export function Nav({
   const rooms = useQuery({ queryKey: qk.roomList, queryFn: getRooms });
   const unread = (rooms.data?.rooms ?? []).reduce((n, r) => n + r.unread, 0);
   useEffect(() => {
-    if (rooms.data) keepDraftsOf(rooms.data.rooms.map((r) => r.id));
+    if (!rooms.data) return;
+    const there = rooms.data.rooms.map((r) => r.id);
+    keepDraftsOf(there);
+    keepUnsentOf(there);
   }, [rooms.data]);
   const inRoom = location.route.name === "room" ? location.route.id : undefined;
   const room = rooms.data?.rooms.find((r) => r.id === inRoom)?.title;

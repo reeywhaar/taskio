@@ -38,6 +38,7 @@ import { TokenDialog } from "@app/islands/app/TokenDialog";
 import { useConfirm } from "@app/components/Confirm";
 import { TokenEditDialog } from "@app/islands/app/TokenEditDialog";
 import { lengthName } from "@app/islands/app/TokenFields";
+import { keepUnsentOf } from "@app/outbox";
 import { keepDraftsOf } from "@app/roomDrafts";
 
 /**
@@ -691,6 +692,7 @@ function Sessions() {
       if (wasCurrent) {
         // Whoever has this browser next is somebody else.
         keepDraftsOf([]);
+        keepUnsentOf([]);
         window.location.assign("/");
       } else client.invalidateQueries({ queryKey: qk.sessions });
     },

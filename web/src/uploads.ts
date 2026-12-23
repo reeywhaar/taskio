@@ -26,6 +26,12 @@ export function track(placeholder: string, markdown: Promise<string>) {
   );
 }
 
+/** A text kept from a page since gone, without the uploads that went with it: they are not coming. */
+export const withoutLost = (text: string) =>
+  text.replace(/!?\[[^\]\n]*\]\(uploading-\w+\)/g, (placeholder) =>
+    pending.has(placeholder) ? placeholder : "",
+  );
+
 /** Whether a text still holds an upload on its way. */
 export const awaiting = (text: string) =>
   [...pending.keys()].some((placeholder) => text.includes(placeholder));

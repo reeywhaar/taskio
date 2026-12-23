@@ -8,7 +8,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -23,7 +25,7 @@ func TestRoomsAreNotAChangeABackupIsSentFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Hello", ""); err != nil {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Hello"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder"); err != nil {
@@ -47,11 +49,11 @@ func TestTalkingInARoom(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	first, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "One", "")
+	first, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "One"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "builder", "k_x", "Two", ""); err != nil {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "builder", TokenID: "k_x", Body: "Two"}); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := st.RoomMessages(ctx, p.ID, r.ID, 0, 100)
@@ -62,13 +64,13 @@ func TestTalkingInARoom(t *testing.T) {
 	if len(rest) != 1 || rest[0].Body != "Two" {
 		t.Fatalf("after the first = %+v", rest)
 	}
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "   ", ""); !errors.Is(err, ErrInvalid) {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "   "}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("an empty message = %v, want invalid", err)
 	}
 
 	closed := true
 	st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Closed: &closed})
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Three", ""); !errors.Is(err, ErrGone) {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Three"}); !errors.Is(err, ErrGone) {
 		t.Errorf("saying something in a closed room = %v, want gone", err)
 	}
 	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "late"); !errors.Is(err, ErrGone) {
@@ -76,7 +78,7 @@ func TestTalkingInARoom(t *testing.T) {
 	}
 	open := false
 	st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Closed: &open})
-	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Three", ""); err != nil {
+	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Three"}); err != nil {
 		t.Errorf("saying something once it is open again = %v", err)
 	}
 
@@ -87,14 +89,66 @@ func TestTalkingInARoom(t *testing.T) {
 	}
 }
 
+// Sent again under the same key, not knowing whether it arrived, a message is said once; and in a
+// room closed since, it was said all the same.
+func TestAMessageSentAgainIsSaidOnce(t *testing.T) {
+	st, p, _, _ := accessFixture(t)
+	ctx := context.Background()
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	say := func(room string, post RoomPost) int64 {
+		t.Helper()
+		m, err := st.PostRoomMessage(ctx, p.ID, room, post)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	mine := RoomPost{Author: "misha", Body: "One", Key: "k1"}
+	first := say(r.ID, mine)
+	if again := say(r.ID, mine); again != first {
+		t.Errorf("said again = %d, want %d", again, first)
+	}
+	// Another's key, another room's and none at all are other messages.
+	agent := RoomPost{Author: "builder", TokenID: "k_x", Body: "One", Key: "k1"}
+	bare := RoomPost{Author: "misha", Body: "One"}
+	for name, id := range map[string]int64{
+		"an agent's": say(r.ID, agent), "another room's": say(other.ID, mine),
+		"one without": say(r.ID, bare), "another without": say(r.ID, bare),
+	} {
+		if id == first {
+			t.Errorf("%s is the same message", name)
+		}
+	}
+	var wait sync.WaitGroup
+	ids := make([]int64, 8)
+	for i := range ids {
+		wait.Go(func() { ids[i] = say(r.ID, RoomPost{Author: "misha", Body: "Two", Key: "k2"}) })
+	}
+	wait.Wait()
+	if slices.Min(ids) != slices.Max(ids) {
+		t.Errorf("said at once = %v, want one message", ids)
+	}
+	closed := true
+	if _, err := st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Closed: &closed}); err != nil {
+		t.Fatal(err)
+	}
+	if again := say(r.ID, mine); again != first {
+		t.Errorf("said again once closed = %d, want %d", again, first)
+	}
+	if _, err := st.PostRoomMessage(ctx, p.ID, other.ID, RoomPost{Author: "misha", Body: "x", Key: strings.Repeat("k", 65)}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a long key = %v, want refused", err)
+	}
+}
+
 // A message is kept a week from when it was said; a closed room a week from when it was closed.
 func TestRoomTalkIsKeptAWeek(t *testing.T) {
 	st, p, _, at := accessFixture(t)
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Old", "")
+	st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Old"})
 	at(24 * time.Hour)
-	st.PostRoomMessage(ctx, p.ID, r.ID, "misha", "", "Newer", "")
+	st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Newer"})
 	done, _ := st.CreateRoom(ctx, p.ID, "Done with")
 	closed := true
 	st.UpdateRoom(ctx, p.ID, done.ID, RoomChange{Closed: &closed})
@@ -281,7 +335,7 @@ func TestNamingAPictureDoesNotShowIt(t *testing.T) {
 	}
 	say := func(room, token, body string) *RoomMessage {
 		t.Helper()
-		m, err := st.PostRoomMessage(ctx, p.ID, room, "x", token, body, "")
+		m, err := st.PostRoomMessage(ctx, p.ID, room, RoomPost{Author: "x", TokenID: token, Body: body})
 		if err != nil {
 			t.Fatal(err)
 		}

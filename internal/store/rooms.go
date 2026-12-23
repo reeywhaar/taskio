@@ -34,6 +34,8 @@ const (
 	// RoomMessageMax is the most a message holds, in bytes: a long one with a block of code in it
 	// fits, and a pasted log does not.
 	RoomMessageMax = 20000
+	// messageKeyMax is the most a message's key holds: a random one is half that.
+	messageKeyMax = 64
 )
 
 // Room is somewhere the account and the agents it invites talk, beside the tasks rather than
@@ -66,6 +68,23 @@ type RoomMessage struct {
 	TokenID   string
 	Body      string
 	CreatedAt time.Time
+	// Key is what whoever said it calls it, or empty.
+	Key string
+}
+
+// RoomPost is something to be said in a room.
+type RoomPost struct {
+	// Author is the account's username, or the name an agent was invited under.
+	Author string
+	// TokenID is the invitation's token an agent says it with, or empty for the account.
+	TokenID string
+	Body    string
+	// Status is what the agent is doing from here on. Empty clears the one it had: it has said what
+	// came of it, and a pill still showing it reads as busy.
+	Status string
+	// Key is what the sender calls it. Said again under the same one, it is said once: an answer that
+	// got lost on its way back leaves whoever sent it not knowing which it was.
+	Key string
 }
 
 // RoomInvite is what a room's invitation link hands over: a token for that room, and who it is
@@ -275,29 +294,32 @@ func (s *Store) RoomActive(ctx context.Context, id string) (bool, error) {
 	return active, nil
 }
 
-// PostRoomMessage says something in a room. tokenID is the invitation's token an agent says it
-// with, or empty for the account. A closed room takes nothing more.
-//
-// doing is the agent's status from here on. Empty clears the one it had: it has said what came of
-// it, and a pill still showing it reads as busy.
+// PostRoomMessage says something in a room. A closed room takes nothing more. One said already,
+// under the same key, is given back as it was, in a room closed since as well.
 //
 // Pictures come as a description's do, by address or inline as bytes. What a message shows is what
 // everybody in the room may open, so naming a picture does not show it: the account shows whatever
 // of its own it names, and an agent only what it sent as bytes or what the room was shown already.
 // Otherwise an agent that came by the address of a picture on a task would open it to itself by
 // writing it down.
-func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author, tokenID, body, doing string) (*RoomMessage, error) {
-	doing, err := statusText(doing)
+func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID string, post RoomPost) (*RoomMessage, error) {
+	doing, err := statusText(post.Status)
 	if err != nil {
 		return nil, err
 	}
-	body = strings.TrimSpace(body)
+	body := strings.TrimSpace(post.Body)
 	if body == "" {
 		return nil, Invalid("A message needs something in it.")
+	}
+	if len(post.Key) > messageKeyMax {
+		return nil, Invalid("A message's key is at most %d characters.", messageKeyMax)
 	}
 	r, err := s.Room(ctx, principalID, roomID)
 	if err != nil {
 		return nil, err
+	}
+	if said, err := s.saidAs(ctx, roomID, post.TokenID, post.Key); said != nil || err != nil {
+		return said, err
 	}
 	if r.Closed() {
 		return nil, Gone("That room is closed.")
@@ -313,14 +335,18 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 	}
 	m := &RoomMessage{
 		RoomID:    roomID,
-		Author:    author,
-		TokenID:   tokenID,
+		Author:    post.Author,
+		TokenID:   post.TokenID,
 		Body:      body,
 		CreatedAt: s.Now().UTC().Truncate(time.Second),
+		Key:       post.Key,
 	}
-	var tok any
-	if tokenID != "" {
-		tok = tokenID
+	var tok, key any
+	if m.TokenID != "" {
+		tok = m.TokenID
+	}
+	if m.Key != "" {
+		key = m.Key
 	}
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -328,16 +354,22 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO room_messages (room_id, author, token_id, body, created_at) VALUES (?, ?, ?, ?, ?)`,
-		roomID, author, tok, body, unix(m.CreatedAt))
+		`INSERT INTO room_messages (room_id, author, token_id, body, created_at, key)
+		 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		roomID, m.Author, tok, body, unix(m.CreatedAt), key)
 	if err != nil {
 		return nil, fmt.Errorf("post message: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		// Said by the same request sent again, since this one looked.
+		tx.Rollback()
+		return s.saidAs(ctx, roomID, post.TokenID, post.Key)
 	}
 	if m.ID, err = res.LastInsertId(); err != nil {
 		return nil, err
 	}
 	for _, id := range AssetIDs(body) {
-		own := tokenID == "" || slices.Contains(sent, id)
+		own := m.TokenID == "" || slices.Contains(sent, id)
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO room_message_assets (message_id, asset_id)
 			 SELECT ?, a.id FROM assets a
@@ -349,8 +381,8 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 			return nil, fmt.Errorf("post message: %w", err)
 		}
 	}
-	if tokenID != "" {
-		if err := setStatus(ctx, tx, principalID, tokenID, doing, s.Now()); err != nil {
+	if m.TokenID != "" {
+		if err := setStatus(ctx, tx, principalID, m.TokenID, doing, s.Now()); err != nil {
 			return nil, err
 		}
 	}
@@ -359,6 +391,35 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID, author
 	}
 	// Whoever is reading the room is told, and so is an agent waiting on it; a backup is not.
 	s.notify(principalID)
+	return m, nil
+}
+
+// saidAs is what a sender said in a room under a key, or nil when there is none, or no key.
+func (s *Store) saidAs(ctx context.Context, roomID, tokenID, key string) (*RoomMessage, error) {
+	if key == "" {
+		return nil, nil
+	}
+	m, err := scanRoomMessage(s.reader.QueryRowContext(ctx,
+		`SELECT `+roomMessageColumns+` FROM room_messages
+		  WHERE room_id = ? AND COALESCE(token_id, '') = ? AND key = ?`, roomID, tokenID, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("room message: %w", err)
+	}
+	return m, nil
+}
+
+const roomMessageColumns = `id, room_id, author, COALESCE(token_id, ''), body, created_at, COALESCE(key, '')`
+
+func scanRoomMessage(row interface{ Scan(...any) error }) (*RoomMessage, error) {
+	m := &RoomMessage{}
+	var created int64
+	if err := row.Scan(&m.ID, &m.RoomID, &m.Author, &m.TokenID, &m.Body, &created, &m.Key); err != nil {
+		return nil, err
+	}
+	m.CreatedAt = time.Unix(created, 0).UTC()
 	return m, nil
 }
 
@@ -421,7 +482,7 @@ func (s *Store) RoomMessages(ctx context.Context, principalID, roomID string, af
 		return nil, err
 	}
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id, author, COALESCE(token_id, ''), body, created_at FROM room_messages
+		`SELECT `+roomMessageColumns+` FROM room_messages
 		  WHERE room_id = ? AND id > ? ORDER BY id LIMIT ?`, roomID, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("room messages: %w", err)
@@ -429,12 +490,10 @@ func (s *Store) RoomMessages(ctx context.Context, principalID, roomID string, af
 	defer rows.Close()
 	out := []*RoomMessage{}
 	for rows.Next() {
-		m := &RoomMessage{RoomID: roomID}
-		var created int64
-		if err := rows.Scan(&m.ID, &m.Author, &m.TokenID, &m.Body, &created); err != nil {
+		m, err := scanRoomMessage(rows)
+		if err != nil {
 			return nil, err
 		}
-		m.CreatedAt = time.Unix(created, 0).UTC()
 		out = append(out, m)
 	}
 	return out, rows.Err()
