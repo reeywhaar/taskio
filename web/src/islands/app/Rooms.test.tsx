@@ -362,7 +362,7 @@ describe("Rooms", () => {
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Agents 0", "Access 0", "Rename", "Close", "Delete…"]);
+    ).toEqual(["Access 0", "Rename", "Close", "Delete…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -697,7 +697,7 @@ describe("Rooms", () => {
     );
   });
 
-  it("opens the agents from the menu, and an invitation over them", async () => {
+  it("lists the agents in the menu, over what is done to the room", async () => {
     tokens = [
       {
         id: "judge",
@@ -711,13 +711,17 @@ describe("Rooms", () => {
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
     await screen.findByRole("button", { name: "Drop judge" });
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Agents 1" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("heading").textContent).toBe("Agents");
-    expect(within(dialog).getByText("listening")).toBeDefined();
-    fireEvent.click(within(dialog).getByRole("button", { name: /Invite/ }));
-    await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(2));
+    const more = screen.getByRole("button", { name: "More" });
+    fireEvent.click(more);
+    const menu = within(more.parentElement!);
+    expect(menu.getByText("listening")).toBeDefined();
+    // Not among the items, which are what is done to the room.
+    expect(
+      menu.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Access 0", "Rename", "Close", "Delete…"]);
+    fireEvent.click(menu.getByRole("button", { name: /Invite/ }));
+    expect(await screen.findByRole("dialog")).toBeDefined();
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("lights none when it was answered only in other words", async () => {

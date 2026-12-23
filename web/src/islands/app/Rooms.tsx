@@ -348,7 +348,6 @@ function RoomView({
   const heard = useTalk(id);
   const messages = heard.messages;
   const [inviting, setInviting] = useState(false);
-  const [listing, setListing] = useState(false);
   const agents = useAgents(id);
   const [renaming, setRenaming] = useState(false);
   const [giving, setGiving] = useState(false);
@@ -592,23 +591,29 @@ function RoomView({
           {room ? (
             <>
               <div className="md:hidden">
-                <Menu name="More" label={<MoreIcon className="size-4" />}>
+                <Menu
+                  name="More"
+                  label={<MoreIcon className="size-4" />}
+                  head={
+                    closed
+                      ? undefined
+                      : (close) => (
+                          <Agents
+                            room={id}
+                            messages={talk}
+                            onInvite={() => {
+                              close();
+                              setInviting(true);
+                            }}
+                            onSay={say}
+                            cards
+                            className="flex-col gap-2"
+                          />
+                        )
+                  }
+                >
                   {(close) => (
                     <>
-                      {closed ? null : (
-                        <MenuItem
-                          aria-haspopup="dialog"
-                          onClick={() => {
-                            close();
-                            setListing(true);
-                          }}
-                        >
-                          Agents{" "}
-                          <span className="text-faint tabular-nums">
-                            {agents.length}
-                          </span>
-                        </MenuItem>
-                      )}
                       {closed ? null : (
                         <MenuItem
                           aria-haspopup="dialog"
@@ -655,8 +660,8 @@ function RoomView({
                 </Menu>
               </div>
               <div className="flex shrink-0 items-center gap-2 max-md:hidden @beside:col-span-2 @beside:row-start-4 @beside:pt-3 @beside:*:flex-1">
-                {/* How many of what it reaches, as the menu counts the agents: none is said by no
-                    number, and is what a room begins with. */}
+                {/* With how many of them it reaches: none is said by no number, and is what a room
+                    begins with. */}
                 {closed ? null : (
                   <Button
                     size="compact"
@@ -804,21 +809,6 @@ function RoomView({
 
       {room ? (
         <>
-          {/* Before the invitation, which opens over it and leaves the new one in it. */}
-          <Dialog
-            open={listing && !closed}
-            onClose={() => setListing(false)}
-            title="Agents"
-          >
-            <Agents
-              room={id}
-              messages={talk}
-              onInvite={() => setInviting(true)}
-              onSay={say}
-              cards
-              className="flex-col gap-2"
-            />
-          </Dialog>
           <InviteDialog
             room={room}
             open={inviting}
@@ -914,7 +904,7 @@ function useAgents(room: string): Token[] {
 /**
  * Who has been let in, each with a way to let them go: pills in a row, or cards in the column a
  * room has where there is space for one, which read whole what a pill cuts short. On a phone they
- * are cards too, in a dialog the menu opens: a line of pills there showed one of them and a half.
+ * are cards too, at the head of the menu: a line of pills there showed one of them and a half.
  *
  * An agent that stopped listening says nothing about it: the room goes on looking the same and
  * nobody answers, so each says when it was last heard from. Asked again every few seconds, because

@@ -14,6 +14,7 @@ export function Menu({
   label,
   name,
   disabled,
+  head,
   children,
 }: {
   label: ReactNode;
@@ -21,6 +22,9 @@ export function Menu({
    *  right edge, since a mark alone stands at the end of a line. */
   name?: string;
   disabled?: boolean;
+  /** What stands over the items, in a block of its own, and is not one of them. It scrolls when
+   *  there is more of it than fits, and the items stay. */
+  head?: (close: () => void) => ReactNode;
   /** The items, each given a way to close the menu once it has done its thing. */
   children: (close: () => void) => ReactNode;
 }) {
@@ -43,6 +47,17 @@ export function Menu({
     };
   }, [open]);
 
+  const close = () => setOpen(false);
+  const items = (
+    <div
+      role="menu"
+      // Level with the words of the cards over them, where there are some.
+      className={`flex shrink-0 flex-col ${head ? "px-2.5 py-1.5" : "p-1"}`}
+    >
+      {children(close)}
+    </div>
+  );
+
   return (
     <div ref={box} className="relative">
       <Button
@@ -59,12 +74,16 @@ export function Menu({
       </Button>
       {open ? (
         <div
-          role="menu"
-          className={`aloft absolute top-full z-40 mt-1.5 flex min-w-32 flex-col rounded-lg bg-bg p-1 ${
+          className={`aloft absolute top-full z-40 mt-1.5 flex min-w-32 flex-col rounded-lg bg-bg ${
             name ? "right-0" : "left-0"
-          }`}
+          } ${head ? "max-h-[calc(100dvh-7rem)] w-80 max-w-[calc(100vw-1.5rem)]" : ""}`}
         >
-          {children(() => setOpen(false))}
+          {head ? (
+            <div className="min-h-0 overflow-y-auto overscroll-contain border-b border-line p-2">
+              {head(close)}
+            </div>
+          ) : null}
+          {items}
         </div>
       ) : null}
     </div>

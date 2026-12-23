@@ -423,8 +423,7 @@ it is that a leaked one opens the room until then.
 **Which tasks its agents reach is set on the room**, under Access: whole projects, or groups in them. It
 is asked once and holds for everybody in the room and whoever is invited later, where each agent took an
 access link of its own, extended by hand every half hour. A room begins with none, since many are only
-for talking, and the invitation says which it is before an agent is let in. The button counts them, as
-the menu on a phone counts the agents.
+for talking, and the invitation says which it is before an agent is let in. The button counts them.
 
 It is the list Agent access has, a card for each project, with groups on it for tags. As a list of ticks
 it was a second design for the same question. An empty one is the one difference, and says so: no tasks,
@@ -469,8 +468,10 @@ since the rail takes one of three widths out of it. Folded it is one line, with 
 agents as pills under it. On a phone the pencil, Close and Delete are in a menu: they are wanted once
 in a room's life, and as buttons they were a second row of the screen all through it. The line stays
 on screen there, since a room opens at its end and it was a whole conversation above it. The agents
-are in the menu too, with how many there are, and open as the column's cards in a dialog. A line of
-pills to be pushed sideways showed one and a half of them at a time and cut short what each was doing.
+are at the head of the menu, as the column's cards, in a block of their own above what is done to the
+room, so who is there is one press away and not two. They scroll when there are many, and the rest of
+the menu stays. A line of pills to be pushed sideways showed one and a half of them at a time and cut
+short what each was doing.
 
 **An agent says what it is doing**, in a few words beside its name, and since when. One that is busy
 says nothing for minutes and looks the same as one that has left, and being asked how it is going is
