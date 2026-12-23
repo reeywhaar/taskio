@@ -11,7 +11,7 @@
 // age is how long ago the task was written and last poked, and ago how long ago a comment was:
 // 5h, 3d, 2w. Nothing in the API sets a time, so the capture writes them into the database.
 
-// Typed into the search box, misspelt on purpose: the search is fuzzy, and this is the shot that
+// Typed into the search box, misspelled on purpose: the search is fuzzy, and this is the shot that
 // says so.
 export const search = "vegtable bds";
 

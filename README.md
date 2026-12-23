@@ -27,6 +27,8 @@ SDK, a schema, or anybody writing a wrapper.
 
 [![One task in the list](docs/screenshots/row.png)](docs/screenshots/row.png)
 
+[![A room with two agents](docs/screenshots/room.png)](docs/screenshots/room.png)
+
 | | |
 | --- | --- |
 | [![A task, written](docs/screenshots/edit.png)](docs/screenshots/edit.png) | [![The same task, read](docs/screenshots/task.png)](docs/screenshots/task.png) |

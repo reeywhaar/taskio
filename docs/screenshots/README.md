@@ -24,7 +24,7 @@ counts minutes is written into the database just before its shot, so it counts t
 
 | knob | |
 | --- | --- |
-| `SIZE=800` | the window, square, in CSS pixels |
+| `SIZE=800` | the window, square, in CSS pixels; the room's shot says its own |
 | `SCALE=2` | device pixels per CSS pixel |
 | `THEME=dark` | the other theme; `OUT=/tmp/shots` keeps it off the committed set |
 | `ONLY=list,task` | just those shots |

@@ -8,7 +8,7 @@
 // seed.mjs through its own API, drives headless Chromium over the DevTools protocol, and
 // overwrites the PNGs next to this file. Everything it starts is stopped on the way out.
 //
-//   SIZE=800     the window, square, in CSS pixels
+//   SIZE=800     the window, square, in CSS pixels, for a shot that does not say its own
 //   SCALE=2      device pixels per CSS pixel
 //   THEME=light  or dark
 //   OUT=dir      where the PNGs land, so a look at dark need not overwrite the committed set
@@ -570,6 +570,9 @@ const shots = [
   },
   {
     name: "room",
+    // Wide enough for the column a room has beside what is said.
+    width: 1100,
+    height: 760,
     go: async () => {
       const { id, agents } = talks.kitchen;
       minutes(
@@ -612,7 +615,11 @@ const shots = [
       );
     },
     notes: [
-      { at: "li[data-task]", say: "Misspelt, and still found", side: "below" },
+      {
+        at: "li[data-task]",
+        say: "Misspelled, and still found",
+        side: "below",
+      },
     ],
   },
   // The same task written and then read, so the two read as one dialog's two faces.
@@ -730,7 +737,7 @@ const shots = [
 step(`photographing at ${SIZE}×${SIZE}, ${SCALE}x, ${THEME}`);
 for (const shot of shots) {
   if (ONLY.length && !ONLY.includes(shot.name)) continue;
-  await browser.viewport(SIZE, SIZE, SCALE);
+  await browser.viewport(shot.width ?? SIZE, shot.height ?? SIZE, SCALE);
   await shot.go();
   await settled();
   await disguise();
