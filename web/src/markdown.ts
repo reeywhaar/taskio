@@ -103,9 +103,8 @@ export function toggleCheck(source: string, index: number): string {
   );
 }
 
-/** @ and a task id, and #n for one of its comments, turned into a chip after the markdown is
- *  rendered. */
-const mention = /(^|[^0-9A-Za-z_@>])@([0-9a-z]{8})(?:#(\d+))?\b/g;
+/** @ and a task id, and #n for one of its comments. */
+const mention = /(^|[^0-9A-Za-z_@])@([0-9a-z]{8})(?:#(\d+))?(?![0-9A-Za-z_])/g;
 
 /** A block that rendered: sanitized HTML, mentions already chips. */
 export class Rendered {
@@ -122,16 +121,56 @@ export type Block = Rendered | Unrendered;
 
 function sanitize(html: string): string {
   const safe = DOMPurify.sanitize(html, {
+    RETURN_DOM_FRAGMENT: true,
     FORBID_TAGS: ["style", "form", "input", "iframe", "object", "embed"],
     FORBID_ATTR: ["style"],
     // An external image is a read receipt for whoever hosts it.
     ADD_ATTR: ["referrerpolicy", "loading"],
   });
-  return safe.replace(mention, (_m, lead: string, id: string, n?: string) =>
-    n
-      ? `${lead}<a href="/t/${id}#c${n}" class="mention" data-task="${id}" data-comment="${n}">@${id}#${n}</a>`
-      : `${lead}<a href="/t/${id}" class="mention" data-task="${id}">@${id}</a>`,
-  );
+  const box = document.createElement("div");
+  box.append(safe);
+  chips(box);
+  return box.innerHTML;
+}
+
+/**
+ * Every mention in the words of what was rendered, turned into a chip.
+ *
+ * In its text, node by node, and never in the HTML as a string: one in a link's title was replaced
+ * there as well, and the quotes of the chip ended the attribute it was in. What followed it in the
+ * title was then markup, after everything that takes markup out. Not in a link, which has a place
+ * to go already, nor in code, which is shown as it was typed.
+ */
+function chips(box: HTMLElement) {
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const found: Text[] = [];
+  while (walker.nextNode()) {
+    const text = walker.currentNode as Text;
+    if (text.data.includes("@") && !text.parentElement?.closest("a, code, pre"))
+      found.push(text);
+  }
+  for (const text of found) {
+    const parts: (string | Node)[] = [];
+    let done = 0;
+    for (const m of text.data.matchAll(mention)) {
+      const [whole, lead = "", task = "", comment] = m;
+      const at = m.index + lead.length;
+      parts.push(text.data.slice(done, at));
+      parts.push(taskChip(task, comment));
+      done = m.index + whole.length;
+    }
+    if (done) text.replaceWith(...parts, text.data.slice(done));
+  }
+}
+
+function taskChip(id: string, comment?: string): Node {
+  const chip = document.createElement("a");
+  chip.className = "mention";
+  chip.href = `/t/${id}${comment ? `#c${comment}` : ""}`;
+  chip.dataset.task = id;
+  if (comment) chip.dataset.comment = comment;
+  chip.textContent = `@${id}${comment ? `#${comment}` : ""}`;
+  return chip;
 }
 
 /** One top-level block, and only that block lost if it throws. */

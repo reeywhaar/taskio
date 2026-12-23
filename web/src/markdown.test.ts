@@ -50,6 +50,21 @@ describe("render", () => {
   it("turns @id into a chip and leaves an address alone", () => {
     expect(page("See @8qw4tz9k")).toContain('href="/t/8qw4tz9k"');
     expect(page("misha@8qw4tz9k")).not.toContain('href="/t/');
+    expect(page("@8qw4tz9k#3, first")).toContain('href="/t/8qw4tz9k#c3"');
+    expect(page("`see @8qw4tz9k`")).not.toContain('href="/t/');
+  });
+
+  /** A chip in an attribute closed it, and what followed was markup nothing had looked at. */
+  it("leaves an attribute alone, and what is in it as words", () => {
+    const box = document.createElement("div");
+    box.innerHTML = page(
+      '[a](https://x.example "see @8qw4tz9k <img src=x onerror=alert(1)>")',
+    );
+    expect(box.querySelector("img")).toBeNull();
+    expect(box.querySelectorAll("a")).toHaveLength(1);
+    expect(box.querySelector("a")?.title).toBe(
+      "see @8qw4tz9k <img src=x onerror=alert(1)>",
+    );
   });
 
   it("keeps an image, which is the whole point of the editor", () => {
