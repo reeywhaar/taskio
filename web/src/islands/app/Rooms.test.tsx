@@ -216,7 +216,7 @@ describe("Rooms", () => {
     ).toEqual([
       "latenot joined yet",
       "taskiofixing the tests4m",
-      "judge5m",
+      "judgeaway5mpoke",
       "builderlisteningnow",
       "Invite agent",
     ]);
@@ -224,6 +224,73 @@ describe("Rooms", () => {
     fireEvent.click(within(list).getByRole("button", { name: "Drop judge" }));
     await waitFor(() => expect(deleteTokensById).toHaveBeenCalled());
     expect(vi.mocked(deleteTokensById).mock.calls[0]![0]).toBe("judge");
+  });
+
+  it("pokes an agent, and says when it has not answered", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const agent = (id: string, more: Partial<Token>) =>
+      ({
+        id,
+        label: id,
+        room: PLANNING,
+        revoked_at: null,
+        last_used_at: now,
+        ...more,
+      }) as Token;
+    const asked = (id: number, name: string, before: number): RoomMessage => ({
+      id,
+      author: "misha",
+      agent: false,
+      body: `@${name}, are you here?`,
+      created_at: now - before,
+    });
+    tokens = [
+      agent("silent", { last_used_at: now - 4000 }),
+      agent("stuck", { status: "fixing the tests", status_at: now - 900 }),
+      agent("judge", {}),
+      agent("gone", { last_used_at: now - 4000 }),
+      agent("busy", { status: "reading", status_at: now - 100 }),
+      agent("fresh", {}),
+      agent("long ago", {}),
+    ];
+    messages = [
+      asked(11, "long ago", 4000),
+      asked(12, "silent", 200),
+      asked(13, "stuck", 200),
+      asked(14, "judge", 200),
+      asked(15, "busy", 200),
+      say(16, "Here."),
+      asked(17, "fresh", 5),
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByRole("button", { name: "Drop silent" });
+    const list = screen.getByRole("list", { name: "Agents" });
+    await waitFor(() =>
+      expect(
+        within(list)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent.trim()),
+      ).toEqual([
+        "long agolisteningnow",
+        "freshpokednow",
+        "busyreading1m",
+        "goneaway1hpoke",
+        "judgelisteningnow",
+        "stuckno answer3m",
+        "silentno answer3m",
+        "Invite agent",
+      ]),
+    );
+
+    fireEvent.click(within(list).getByRole("button", { name: "Poke gone" }));
+    await waitFor(() =>
+      expect(postRoomMessage).toHaveBeenCalledWith(
+        PLANNING,
+        "@gone, are you here?",
+      ),
+    );
   });
 
   it("renames a room from the title it has", async () => {

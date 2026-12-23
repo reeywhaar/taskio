@@ -14,7 +14,7 @@ import {
   type RoomInvite,
 } from "@app/api/actions/rooms";
 import { deleteTokensById, getTokens } from "@app/api/actions/tokens";
-import type { Room, RoomMessage } from "@app/api/types";
+import type { Room, RoomMessage, Token } from "@app/api/types";
 import { ago } from "@app/ago";
 import { readAnswers } from "@app/answers";
 import { copy } from "@app/clipboard";
@@ -564,7 +564,12 @@ function RoomView({
           ) : null}
         </div>
         {room && !closed ? (
-          <Agents room={id} onInvite={() => setInviting(true)} />
+          <Agents
+            room={id}
+            messages={messages.data ?? []}
+            onInvite={() => setInviting(true)}
+            onSaid={toEnd}
+          />
         ) : null}
       </div>
 
@@ -648,6 +653,42 @@ function brief(at: number): string {
   return `${Math.floor(mins / (24 * 60))}d`;
 }
 
+/** What a poke says. An ordinary message, so an agent needs to know nothing new to answer it. */
+const poke = (name: string) => `@${name}, are you here?`;
+
+/**
+ * When an agent was poked, if it has not answered since. A message from it or a status is an
+ * answer; asking for messages is not, since a script goes on doing that beside an agent that is
+ * stuck. Let go of after half an hour, as a status is.
+ */
+function unanswered(agent: Token, messages: RoomMessage[]) {
+  const poked = messages
+    .filter((m) => !m.agent && m.body === poke(agent.label))
+    .at(-1);
+  if (!poked || Date.now() / 1000 - poked.created_at > 30 * 60) return;
+  const answered =
+    (agent.status_at ?? 0) >= poked.created_at ||
+    messages.some(
+      (m) => m.agent && m.author === agent.label && m.id > poked.id,
+    );
+  return answered ? undefined : poked.created_at;
+}
+
+/** What an agent is doing, and since when: in words, and as a time to set beside them. */
+function doing(agent: Token, messages: RoomMessage[]): [string, number?] {
+  if (!agent.last_used_at) return ["not joined yet"];
+  const poked = unanswered(agent, messages);
+  // Over a status from before it, which says nothing about whether it is here now.
+  if (poked) return [brief(poked) === "now" ? "poked" : "no answer", poked];
+  // What it says it is doing says more than that it is there, and since when says whether to
+  // believe it.
+  if (agent.status) return [agent.status, agent.status_at ?? undefined];
+  // One that follows the room asks again every half minute, so heard from now is listening. One
+  // that is not has left or is busy: said, since a time by itself says neither.
+  const here = brief(agent.last_used_at) === "now";
+  return [here ? "listening" : "away", agent.last_used_at];
+}
+
 /**
  * Who has been let in, each with a way to let them go: pills in a row, or cards in the column a
  * room has where there is space for one, which read whole what a pill cuts short.
@@ -656,7 +697,17 @@ function brief(at: number): string {
  * nobody answers, so each says when it was last heard from. Asked again every few seconds, because
  * being seen is not a change anybody is told of.
  */
-function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
+function Agents({
+  room,
+  messages,
+  onInvite,
+  onSaid,
+}: {
+  room: string;
+  messages: RoomMessage[];
+  onInvite: () => void;
+  onSaid: () => void;
+}) {
   const client = useQueryClient();
   const tokens = useQuery({
     queryKey: qk.tokens,
@@ -666,6 +717,13 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
   const drop = useMutation({
     mutationFn: deleteTokensById,
     onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
+  });
+  const ask = useMutation({
+    mutationFn: (name: string) => postRoomMessage(room, poke(name)),
+    onSuccess: () => {
+      onSaid();
+      return client.invalidateQueries({ queryKey: qk.rooms });
+    },
   });
   // In the order they were let in, so one more goes at the end and moves nobody.
   const agents = (tokens.data?.tokens ?? [])
@@ -681,57 +739,65 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
       aria-label="Agents"
       className="mt-1 flex gap-1.5 py-1 max-md:-mx-3 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] md:flex-wrap max-md:[&::-webkit-scrollbar]:hidden @beside:col-span-2 @beside:row-start-3 @beside:-mx-2 @beside:min-h-0 @beside:flex-col @beside:flex-nowrap @beside:gap-2 @beside:overflow-y-auto @beside:px-2"
     >
-      {agents.map((agent) => (
-        <li
-          key={agent.id}
-          // Not a button, so it does not go in when pressed: only its cross does anything.
-          data-still
-          title={
-            agent.last_used_at
-              ? `${agent.status ? `${agent.status}\n` : ""}Last heard from ${ago(agent.last_used_at)}`
-              : undefined
-          }
-          // One width, whatever it says: as wide as its words, every change to one of them moved
-          // all those after it. A card is as tall whatever it says, for the same reason: its name,
-          // and two lines of what it is doing. Its corners are every card's, and not a pill's.
-          className="raised flex h-7 w-56 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted @beside:grid @beside:h-auto @beside:w-full @beside:grid-cols-[minmax(0,1fr)_auto_auto] @beside:gap-y-0.5 @beside:rounded-lg @beside:[corner-shape:squircle]! @beside:py-2 @beside:pr-2 @beside:pl-3"
-        >
-          {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
-              it is let back in with a new invitation. */}
-          <button
-            type="button"
-            aria-label={`Drop ${agent.label}`}
-            title="Drop"
-            disabled={drop.isPending}
-            onClick={() => drop.mutate(agent.id)}
-            className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg @beside:col-start-3 @beside:row-start-1 @beside:h-auto @beside:rounded-md @beside:p-1"
+      {agents.map((agent) => {
+        const [words, since] = doing(agent, messages);
+        return (
+          <li
+            key={agent.id}
+            // Not a button, so it does not go in when pressed: only what is on it does anything.
+            data-still
+            title={
+              agent.last_used_at
+                ? `${agent.status ? `${agent.status}\n` : ""}Last heard from ${ago(agent.last_used_at)}`
+                : undefined
+            }
+            // One width, whatever it says: as wide as its words, every change to one of them moved
+            // all those after it. A card is as tall whatever it says, for the same reason: its name,
+            // and two lines of what it is doing. Its corners are every card's, and not a pill's.
+            className="raised flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted @beside:grid @beside:h-auto @beside:w-full @beside:grid-cols-[minmax(0,auto)_1fr_auto_auto] @beside:gap-y-0.5 @beside:rounded-lg @beside:[corner-shape:squircle]! @beside:py-2 @beside:pr-2 @beside:pl-3"
           >
-            {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
-            <CrossIcon className="size-3.5" strokeWidth={2.5} />
-          </button>
-          <span className="max-w-24 shrink-0 truncate text-fg @beside:col-start-1 @beside:row-start-1 @beside:max-w-none @beside:text-sm">
-            {agent.label}
-          </span>
-          {/* What it is doing says more than that it is there, and since when says whether to
-              believe it. With nothing said, when it was last heard from: one that follows the room
-              asks again every half minute, so heard from now is listening. */}
-          <span className="min-w-0 flex-1 truncate @beside:col-span-3 @beside:row-start-2 @beside:line-clamp-2 @beside:h-8 @beside:leading-4 @beside:break-words @beside:whitespace-normal">
-            {!agent.last_used_at
-              ? "not joined yet"
-              : agent.status ||
-                (brief(agent.last_used_at) === "now" ? "listening" : "")}
-          </span>
-          {agent.last_used_at ? (
-            <span className="shrink-0 text-faint tabular-nums @beside:col-start-2 @beside:row-start-1">
-              {brief(
-                agent.status && agent.status_at
-                  ? agent.status_at
-                  : agent.last_used_at,
-              )}
+            {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
+              it is let back in with a new invitation. */}
+            <button
+              type="button"
+              aria-label={`Drop ${agent.label}`}
+              title="Drop"
+              disabled={drop.isPending}
+              onClick={() => drop.mutate(agent.id)}
+              className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg @beside:col-start-4 @beside:row-start-1 @beside:h-auto @beside:rounded-md @beside:p-1"
+            >
+              {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
+              <CrossIcon className="size-3.5" strokeWidth={2.5} />
+            </button>
+            <span className="max-w-24 shrink-0 truncate text-fg @beside:col-start-1 @beside:row-start-1 @beside:max-w-none @beside:text-sm">
+              {agent.label}
             </span>
-          ) : null}
-        </li>
-      ))}
+            <span className="min-w-0 flex-1 truncate @beside:col-span-4 @beside:row-start-2 @beside:line-clamp-2 @beside:h-8 @beside:leading-4 @beside:break-words @beside:whitespace-normal">
+              {words}
+            </span>
+            {since ? (
+              <span className="shrink-0 text-faint tabular-nums @beside:col-start-3 @beside:row-start-1">
+                {brief(since)}
+              </span>
+            ) : null}
+            {/* Only on one that is away: the others say for themselves that they are here. Dim, and
+                beside the name in a card and after the time in a pill, where before it, it read as
+                "poke now". */}
+            {words === "away" ? (
+              <button
+                type="button"
+                aria-label={`Poke ${agent.label}`}
+                title="Ask whether it is here"
+                disabled={ask.isPending}
+                onClick={() => ask.mutate(agent.label)}
+                className="shrink-0 pl-1 text-faint opacity-70 hover:text-fg hover:opacity-100 disabled:opacity-50 @beside:col-start-2 @beside:row-start-1 @beside:justify-self-start @beside:pl-0"
+              >
+                poke
+              </button>
+            ) : null}
+          </li>
+        );
+      })}
       {/* At the end of what it adds to, drawn as the New tag pill is. */}
       <li className="shrink-0">
         <button

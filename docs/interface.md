@@ -457,9 +457,18 @@ one more thing for it to answer. It is not a message, which would be one more to
 message clears it, and may bring the next: left standing after the answer, it read as still busy.
 Unless said again it lapses in half an hour, or an agent that crashed would be working for ever, and
 it goes back to when it was last heard from. One following the room asks again every half minute, so
-one heard from now, with nothing said, is listening, and says so. The pills are one width, whatever
-they say, with the time at the end in two or three characters: as wide as their words, each change to
-one moved all those after it. The cards are one height for the same reason, with two lines for it.
+one heard from now, with nothing said, is listening, and says so. One not heard from for a minute is
+away, whether it has left or is only busy, and that is said too: a card with a time and no words did
+not say that nobody would answer. The pills are one width, whatever they say, with the time
+at the end in two or three characters: as wide as their words, each change to one moved all those
+after it. The cards are one height for the same reason, with two lines for it.
+
+**An agent that is away is poked to see whether it is there.** One press asks it, by name, in the
+room: an ordinary message, which any agent can answer and nothing but an agent can. The others say
+for themselves that they are here. Until it says something or sets a status its card says it was
+poked, and after a minute that there is no answer. Going on asking for messages is not one, since a
+script does that beside an agent that is stuck. Nothing reaches a session that is closed, so there no
+answer is the answer.
 
 **One that waits on somebody in its own session is asked to say so in the room**, as a message, which
 is counted and puts the dot on the tab. An approval is asked for where the agent runs, and whoever is
