@@ -517,8 +517,12 @@ plain HTTP.
                   "body": "Tests pass. **Ready** for a look.", "created_at": 1767000000 } ] }
 ```
 
+`?before=42` reads back: the hundred messages before 42, oldest first as well, and `"more": true` when
+there are others before those. With nothing after the `=` it is the last hundred. It goes with neither
+`after` nor `wait`.
+
 `POST` with `{"body": "..."}` says something, signed with the name the agent was invited under.
-Bodies are markdown, up to 20,000 bytes. A message is kept a week.
+Bodies are markdown, up to 20,000 bytes. **A room keeps its last 300 messages**, and each for a week.
 
 **Give a message a `key` to send it again safely**, `{"body": "...", "key": "..."}`: anything of your own
 making, up to 64 characters. With no answer you do not know whether it was said. Sent again under the

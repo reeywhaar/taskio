@@ -142,6 +142,53 @@ func TestAMessageSentAgainIsSaidOnce(t *testing.T) {
 }
 
 // A message is kept a week from when it was said; a closed room a week from when it was closed.
+func TestARoomKeepsItsLastMessages(t *testing.T) {
+	st, p, _, _ := accessFixture(t)
+	ctx := context.Background()
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	say := func(room string) int64 {
+		t.Helper()
+		m, err := st.PostRoomMessage(ctx, p.ID, room, RoomPost{Author: "misha", Body: "Hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	say(other.ID)
+	var last int64
+	for range RoomMessagesKept + 5 {
+		last = say(r.ID)
+	}
+	ids := func(list []*RoomMessage, err error) (first, last int64, n int) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) == 0 {
+			return 0, 0, 0
+		}
+		return list[0].ID, list[len(list)-1].ID, len(list)
+	}
+	oldest := last - RoomMessagesKept + 1
+	if a, b, n := ids(st.RoomMessages(ctx, p.ID, r.ID, 0, 1000)); a != oldest || b != last || n != RoomMessagesKept {
+		t.Errorf("kept %d to %d, %d of them, want %d to %d", a, b, n, oldest, last)
+	}
+	if _, _, n := ids(st.RoomMessages(ctx, p.ID, other.ID, 0, 1000)); n != 1 {
+		t.Errorf("the other room has %d, want its one", n)
+	}
+	// Back from the end, a page at a time, each oldest first.
+	if a, b, n := ids(st.RoomMessagesBefore(ctx, p.ID, r.ID, 0, 100)); a != last-99 || b != last || n != 100 {
+		t.Errorf("the end = %d to %d, %d of them", a, b, n)
+	}
+	if a, b, n := ids(st.RoomMessagesBefore(ctx, p.ID, r.ID, oldest+30, 100)); a != oldest || b != oldest+29 || n != 30 {
+		t.Errorf("the start = %d to %d, %d of them", a, b, n)
+	}
+	if _, _, n := ids(st.RoomMessagesBefore(ctx, p.ID, r.ID, oldest, 100)); n != 0 {
+		t.Errorf("before the start = %d, want none", n)
+	}
+}
+
 func TestRoomTalkIsKeptAWeek(t *testing.T) {
 	st, p, _, at := accessFixture(t)
 	ctx := context.Background()

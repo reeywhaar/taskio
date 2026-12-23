@@ -22,6 +22,10 @@ export const qk = {
   rooms: ["rooms"] as const,
   roomList: ["rooms", "list"] as const,
   roomMessages: (id: string) => ["rooms", "messages", id] as const,
+  /** What was said before the page a room opened with. Not under rooms: it does not change, and a
+   *  live change would ask for all of it again. */
+  roomEarlier: (id: string, first: number) =>
+    ["room-earlier", id, first] as const,
   account: ["account"] as const,
   admin: ["admin"] as const,
   adminRelay: ["admin", "relay"] as const,

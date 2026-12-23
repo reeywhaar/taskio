@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,9 @@ const (
 	// RoomMessageTTL is how long a message is kept from when it was sent. A room is a place to
 	// work something out, and a week of it is what anybody goes back to read.
 	RoomMessageTTL = 7 * 24 * time.Hour
+	// RoomMessagesKept is how many a room keeps, however new they are: agents at work say more in a
+	// day than anybody goes back through.
+	RoomMessagesKept = 300
 	// RoomClosedTTL is how long a closed room is kept from when it was closed, read-only, before
 	// it goes with everything said in it.
 	RoomClosedTTL = 7 * 24 * time.Hour
@@ -368,6 +372,14 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID string,
 	if m.ID, err = res.LastInsertId(); err != nil {
 		return nil, err
 	}
+	// The oldest go as new ones come, so there are never more than are kept.
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM room_messages
+		  WHERE room_id = ? AND id <= (SELECT id FROM room_messages WHERE room_id = ?
+		                                ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+		roomID, roomID, RoomMessagesKept); err != nil {
+		return nil, fmt.Errorf("post message: %w", err)
+	}
 	for _, id := range AssetIDs(body) {
 		own := m.TokenID == "" || slices.Contains(sent, id)
 		if _, err := tx.ExecContext(ctx,
@@ -478,12 +490,27 @@ func (s *Store) RoomShows(ctx context.Context, roomID, assetID string) (bool, er
 // RoomMessages is what was said in a room after the message numbered after, oldest first, at
 // most limit of them.
 func (s *Store) RoomMessages(ctx context.Context, principalID, roomID string, after int64, limit int) ([]*RoomMessage, error) {
+	return s.roomMessages(ctx, principalID, roomID, `id > ? ORDER BY id LIMIT ?`, after, limit)
+}
+
+// RoomMessagesBefore is the last of what was said in a room before the message numbered before,
+// oldest first, at most limit of them. Before 0 it is the last of everything.
+func (s *Store) RoomMessagesBefore(ctx context.Context, principalID, roomID string, before int64, limit int) ([]*RoomMessage, error) {
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	list, err := s.roomMessages(ctx, principalID, roomID, `id < ? ORDER BY id DESC LIMIT ?`, before, limit)
+	slices.Reverse(list)
+	return list, err
+}
+
+func (s *Store) roomMessages(ctx context.Context, principalID, roomID, which string, args ...any) ([]*RoomMessage, error) {
 	if _, err := s.Room(ctx, principalID, roomID); err != nil {
 		return nil, err
 	}
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT `+roomMessageColumns+` FROM room_messages
-		  WHERE room_id = ? AND id > ? ORDER BY id LIMIT ?`, roomID, after, limit)
+		`SELECT `+roomMessageColumns+` FROM room_messages WHERE room_id = ? AND `+which,
+		append([]any{roomID}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("room messages: %w", err)
 	}

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   deleteRoom,
+  getRoomMessages,
   patchRoom,
   postRoom,
   postRoomInvite,
@@ -37,7 +38,20 @@ vi.mock("@app/api/actions/tokens", () => ({
 
 vi.mock("@app/api/actions/rooms", () => ({
   getRooms: () => Promise.resolve({ rooms }),
-  getAllRoomMessages: () => Promise.resolve(messages),
+  // Ten at a time: a hundred is a long time to draw here.
+  getRoomMessages: vi.fn(
+    (_: string, where: { after: number } | { before: number }) => {
+      if ("after" in where)
+        return Promise.resolve({
+          messages: messages.filter((m) => m.id > where.after),
+        });
+      const all = messages.filter((m) => !where.before || m.id < where.before);
+      return Promise.resolve({
+        messages: all.slice(-10),
+        more: all.length > 10,
+      });
+    },
+  ),
   postRoom: vi.fn((title: string) =>
     Promise.resolve({ ...room(PLANNING, title), title }),
   ),
@@ -111,6 +125,9 @@ const lit = () =>
   screen
     .queryAllByRole("button", { pressed: true })
     .map((button) => button.textContent);
+/** The number of the first message drawn. */
+const topmost = () =>
+  document.querySelector<HTMLElement>("[data-message]")?.dataset.message;
 const pressSend = () =>
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -522,6 +539,58 @@ describe("Rooms", () => {
     fireEvent.click(answer("No"));
     await waitFor(() => expect(lit()).toEqual(["No"]));
     await waitFor(() => expect(postRoomMessage).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens with the last page, and goes back for what is further up", async () => {
+    messages = Array.from({ length: 25 }, (_, i) =>
+      say(i + 1, `Message ${i + 1}`),
+    );
+    messages.push(say(26, "[[reply-to: @9]]\nAs I said, and in @4."));
+    messages.push(say(27, "[[reply-to: @900]]\nWhat?"));
+    const { client } = mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByText("Message 25");
+    expect(topmost()).toBe("18");
+    expect(screen.getByText("@900 is gone")).toBeDefined();
+    expect(screen.getByTitle("Go to @9").textContent).toBe("@9, further up");
+
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    await waitFor(() => expect(topmost()).toBe("8"));
+    expect(screen.getByTitle("Go to @9").textContent).toBe("judge Message 9");
+
+    // Loaded to be gone to.
+    fireEvent.click(screen.getByRole("button", { name: "@4" }));
+    await waitFor(() =>
+      expect(
+        document
+          .querySelector('[data-message="4"]')
+          ?.classList.contains("flash"),
+      ).toBe(true),
+    );
+    expect(topmost()).toBe("1");
+    expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
+
+    // What is said next is asked for by itself, and what is here stays.
+    vi.mocked(getRoomMessages).mockClear();
+    messages.push(say(28, "And this."));
+    await client.invalidateQueries({ queryKey: ["rooms"] });
+    await screen.findByText("And this.");
+    expect(topmost()).toBe("1");
+    expect(
+      vi.mocked(getRoomMessages).mock.calls.map(([, where]) => where),
+    ).toEqual([{ after: 27 }, { after: 28 }]);
+  });
+
+  it("keeps what is there when what is new cannot be loaded", async () => {
+    const { client } = mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByText("Where are we?");
+    vi.mocked(getRoomMessages).mockRejectedValueOnce(new Error("No network"));
+    await client.invalidateQueries({ queryKey: ["rooms"] });
+    expect(screen.getByText("Where are we?")).toBeDefined();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
   });
 
   it("gives back what was refused, with the reason, over what was typed since", async () => {

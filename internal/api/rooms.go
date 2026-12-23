@@ -21,6 +21,9 @@ const roomWaitMax = 30 * time.Second
 // the last one it was given.
 const roomReadMax = 200
 
+// roomBackMax is the most one read going back returns: a page of it, for somebody scrolling up.
+const roomBackMax = 100
+
 type roomBody struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
@@ -184,7 +187,8 @@ func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) {
 }
 
 /*
-listRoomMessages is what was said after ?after=, oldest first.
+listRoomMessages is what was said after ?after=, oldest first; or with ?before=, the last of what was
+said before it, which with nothing after the = is the last of everything.
 
 With ?wait= it waits, up to that many seconds and never more than thirty, for something to be
 said when there is nothing yet: an agent reads a room with a loop of plain requests, each one
@@ -196,6 +200,18 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 	after, err := strconv.ParseInt(q.Get("after"), 10, 64)
 	if q.Get("after") != "" && (err != nil || after < 0) {
 		refuse(w, http.StatusBadRequest, CodeInvalid, "after is a message's id, a whole number.")
+		return
+	}
+	back := q.Has("before")
+	var before int64
+	if v := q.Get("before"); v != "" {
+		if before, err = strconv.ParseInt(v, 10, 64); err != nil || before < 1 {
+			refuse(w, http.StatusBadRequest, CodeInvalid, "before is a message's id, a whole number.")
+			return
+		}
+	}
+	if back && (q.Has("after") || q.Has("wait")) {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "before goes back, so after and wait do not go with it.")
 		return
 	}
 	var wait time.Duration
@@ -229,13 +245,24 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 		// A muted agent is answered as in a room where nobody speaks, so it goes on listening. It
 		// asks after the last message it was given, so once it is let speak it is given the rest.
 		var list []*store.RoomMessage
-		if !muted {
-			if list, err = s.store.RoomMessages(r.Context(), principal, room, after, roomReadMax); err != nil {
-				s.fail(w, r, err)
-				return
-			}
+		var err error
+		switch {
+		case muted:
+		case back:
+			// One over, which is whether there are more.
+			list, err = s.store.RoomMessagesBefore(r.Context(), principal, room, before, roomBackMax+1)
+		default:
+			list, err = s.store.RoomMessages(r.Context(), principal, room, after, roomReadMax)
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
 		}
 		if len(list) > 0 || wait == 0 {
+			more := back && len(list) > roomBackMax
+			if more {
+				list = list[1:]
+			}
 			out := make([]roomMessageBody, 0, len(list))
 			texts := make([]string, 0, len(list))
 			for _, m := range list {
@@ -243,6 +270,9 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 				texts = append(texts, m.Body)
 			}
 			body := map[string]any{"messages": out}
+			if back {
+				body["more"] = more
+			}
 			if muted {
 				body["muted"] = true
 			}

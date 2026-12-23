@@ -172,6 +172,52 @@ func TestRevokingAnAgentEndsTheReadItIsWaitingOn(t *testing.T) {
 	}
 }
 
+// Read back from the end, as a page that opens there does, and not from the start.
+func TestARoomIsReadBackFromItsEnd(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	say := "/api/rooms/" + room + "/messages"
+	for range 103 {
+		c.do("POST", say, `{"body":"Hello"}`)
+	}
+	read := func(query string) (first, last float64, n int, more any) {
+		t.Helper()
+		r := a.do("GET", say+query, "")
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %s %s", query, r.Status, mustRead(r))
+		}
+		body := a.json(r)
+		list := body["messages"].([]any)
+		if len(list) == 0 {
+			return 0, 0, 0, body["more"]
+		}
+		id := func(m any) float64 { return m.(map[string]any)["id"].(float64) }
+		return id(list[0]), id(list[len(list)-1]), len(list), body["more"]
+	}
+	for query, want := range map[string]struct {
+		first, last float64
+		n           int
+		more        any
+	}{
+		"?before=":    {4, 103, 100, true},
+		"?before=101": {1, 100, 100, false},
+		"?before=4":   {1, 3, 3, false},
+		"?before=1":   {0, 0, 0, false},
+		"?after=100":  {101, 103, 3, nil},
+	} {
+		if first, last, n, more := read(query); first != want.first || last != want.last || n != want.n || more != want.more {
+			t.Errorf("%s = %v to %v, %d of them, more %v, want %v", query, first, last, n, more, want)
+		}
+	}
+	for _, query := range []string{"?before=x", "?before=0", "?before=4&after=1", "?before=4&wait=5"} {
+		if r := c.do("GET", say+query, ""); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s = %s, want 400", query, r.Status)
+		}
+	}
+}
+
 // Sent again under its key, a message is said once, and whoever said it finds it by that key: nobody
 // else is shown it.
 func TestAMessagesKeyIsItsSenders(t *testing.T) {

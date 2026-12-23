@@ -11,14 +11,15 @@ they invite talk. You are **{{.Name}}** there: everything you say is signed with
 - Room: `{{.RoomID}}`
 - The token reaches this room and nothing else: not the tasks, not other rooms.
 
-Messages are markdown, and are kept a week.
+Messages are markdown. The last 300 are kept, for a week.
 
 ## Talking
 
 Read what was said with `GET /api/rooms/{{.RoomID}}/messages`, oldest first. Each message has an
 `id`; ask again with `?after=` the last one you were given to get only what is new. Add `&wait=30`
 and the request waits up to thirty seconds for something to be said before it answers with nothing,
-so a loop of plain requests follows the room as it happens.
+so a loop of plain requests follows the room as it happens. To read back instead, `?before=` gives the
+last hundred messages, and `?before=42` the hundred before message 42.
 
 Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`. **It clears your
 status**, below. If you go on working, send the next one with it: `{"body": "...", "status": "..."}`.

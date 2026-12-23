@@ -1,5 +1,5 @@
 import { rememberSizes, type ImageSize } from "@app/api/images";
-import { query, request } from "@app/api/transport";
+import { request } from "@app/api/transport";
 import type { Room, RoomMessage } from "@app/api/types";
 
 export const getRooms = () => request<{ rooms: Room[] }>("/api/rooms");
@@ -17,25 +17,30 @@ export const patchRoom = (
 export const deleteRoom = (id: string) =>
   request<void>(`/api/rooms/${id}`, { method: "DELETE" });
 
-/** A page of what was said after the message numbered after, oldest first. */
-export const getRoomMessages = (id: string, after = 0) =>
-  request<{ messages: RoomMessage[]; images?: Record<string, ImageSize> }>(
-    `/api/rooms/${id}/messages${query({ after })}`,
-  ).then((page) => {
-    // Before anything renders from them, as a task's are.
-    rememberSizes(page.images);
-    return page;
-  });
+/** What one read of a room gives, oldest first. */
+export type Talk = {
+  messages: RoomMessage[];
+  /** Whether there is more before these, for a read going back. */
+  more?: boolean;
+};
 
-/** Everything still kept, page after page: a week of a room is a few hundred messages at most. */
-export async function getAllRoomMessages(id: string): Promise<RoomMessage[]> {
-  const out: RoomMessage[] = [];
-  for (;;) {
-    const page = await getRoomMessages(id, out.at(-1)?.id ?? 0);
-    out.push(...page.messages);
-    if (page.messages.length < 200) return out;
-  }
-}
+/**
+ * What was said in a room: after a message, up to 200 of it; or the hundred before one, which before
+ * 0 is the last there is.
+ */
+export const getRoomMessages = (
+  id: string,
+  where: { after: number } | { before: number },
+) =>
+  request<Talk & { images?: Record<string, ImageSize> }>(
+    `/api/rooms/${id}/messages?${
+      "after" in where ? `after=${where.after}` : `before=${where.before || ""}`
+    }`,
+  ).then(({ images, ...talk }): Talk => {
+    // Before anything renders from them, as a task's are.
+    rememberSizes(images);
+    return talk;
+  });
 
 /** Says something, once for each key however many times it is sent. */
 export const postRoomMessage = (

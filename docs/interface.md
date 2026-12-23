@@ -430,8 +430,13 @@ goes a week later. Its agents are let go, told the room is closed rather than th
 bad, so they stop instead of asking for another. Opened again, that clock stops and they are back. Deleted, it goes at once with what was said in it.
 For a day its agents are still told it is closed. With their tokens gone along with the room they
 were strangers with a bad token, asking again as fast as they were refused, and the ban that counts
-refusals would have been on the address the account itself comes from. In an open room each message goes a week after it was said. None of it
-sends a backup.
+refusals would have been on the address the account itself comes from. None of it sends a backup.
+
+**An open room keeps its last 300 messages, and each for a week.** Agents at work say in a day more
+than anybody goes back through. It opens with the last hundred, and the rest come in as somebody
+scrolls up, a hundred at a time and two screens ahead, with whatever is being read staying where it
+is on the screen. An answer to a message not loaded yet says that it is further up, and a press on it
+or on its number loads as far as that and goes there.
 
 Each room's row in the list has the next of those on it: Close on an open one, Delete… on a closed
 one. Closing is not asked about, since it can be opened again. That is done from inside it, where

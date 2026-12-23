@@ -1,11 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getAuthMe } from "@app/api/actions/auth";
 import { qk } from "@app/api/keys";
 import {
   deleteRoom,
-  getAllRoomMessages,
   getRooms,
   patchRoom,
   postRoom,
@@ -46,6 +45,7 @@ import {
 import type { EditorHandle } from "@app/islands/app/Editor";
 import { Preview } from "@app/islands/app/Preview";
 import { Composer } from "@app/islands/app/RoomComposer";
+import { useTalk } from "@app/islands/app/talk";
 import { firstPicture } from "@app/islands/app/TaskRow";
 import type { Location } from "@app/islands/app/route";
 
@@ -344,10 +344,8 @@ function RoomView({
   const client = useQueryClient();
   const rooms = useQuery({ queryKey: qk.roomList, queryFn: getRooms });
   const room = rooms.data?.rooms.find((r) => r.id === id);
-  const messages = useQuery({
-    queryKey: qk.roomMessages(id),
-    queryFn: () => getAllRoomMessages(id),
-  });
+  const heard = useTalk(id);
+  const messages = heard.messages;
   const [inviting, setInviting] = useState(false);
   const [listing, setListing] = useState(false);
   const agents = useAgents(id);
@@ -367,10 +365,13 @@ function RoomView({
   // a phone, and whichever is not scrolling has nothing left to scroll, so both are asked.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  /** The first message on screen and where it was when last looked at, and what loads those before. */
+  const reading = useRef<{ row: Element; top: number }>(undefined);
+  const goBack = useRef(() => {});
 
   // Read once its end is on screen in a tab somebody is looking at. One behind another is not, and
   // what arrives there stays unread, which is what the dot on the tab is for.
-  const last = messages.data?.at(-1)?.id ?? 0;
+  const last = messages?.at(-1)?.id ?? 0;
   const unread = room?.unread ?? 0;
   const read = useRef(() => {});
   const readTo = useRef(0);
@@ -405,6 +406,10 @@ function RoomView({
       both.map((el) => `${el.scrollHeight}/${el.clientHeight}`).join();
     // As it was when the end was last kept.
     let settled = "";
+    const note = () => {
+      const row = topmost(list);
+      reading.current = row && { row, top: row.getBoundingClientRect().top };
+    };
     const look = (e: Event) => {
       // Only the two of them: the box scrolls as well.
       if (e.target !== list && e.target !== document) return;
@@ -415,11 +420,22 @@ function RoomView({
       atEnd.current = both.every(
         (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40,
       );
+      note();
       read.current();
+      // Two screens short of the top, so that it is there by the time somebody is.
+      if (
+        both.some(
+          (el) =>
+            el.scrollHeight > el.clientHeight &&
+            el.scrollTop < 2 * el.clientHeight,
+        )
+      )
+        goBack.current();
     };
     const keep = new ResizeObserver(() => {
       if (atEnd.current) for (const el of both) el.scrollTop = el.scrollHeight;
       settled = size();
+      note();
     });
     for (const el of [list, list.firstElementChild!, document.body])
       keep.observe(el);
@@ -430,13 +446,50 @@ function RoomView({
     };
   }, [missing]);
 
+  // What was said before goes in above what somebody is reading, which stays where it is. Chrome sees
+  // to that by itself, except at the very top, and Safari never. By the message and not by how far it
+  // is from the end: an answer further down that quotes one just loaded grows by a line.
+  const first = messages?.[0]?.id;
+  useLayoutEffect(() => {
+    if (atEnd.current || !reading.current) return;
+    const { row, top } = reading.current;
+    // Whichever of them scrolls. The one that does leaves nothing for the other.
+    for (const el of [scroller.current, document.documentElement])
+      if (el) el.scrollTop += row.getBoundingClientRect().top - top;
+  }, [first]);
+  useEffect(() => {
+    // Not again by itself once it has failed, or every turn of the wheel would ask.
+    goBack.current = () => {
+      if (!heard.earlierFailed) heard.loadEarlier();
+    };
+  });
+
+  const find = (n: number) => messages?.find((each) => each.id === n);
+  /** Whether a message may be among those not loaded yet. */
+  const further = (n: number) => heard.more && !!first && n < first;
+  // Goes to a message, loading what was said before until it is there.
+  const [seeking, setSeeking] = useState<number>();
+  const go = (n: number) => {
+    if (!find(n)) return setSeeking(n);
+    // Or the end, which is where it was gone to from, is kept as what was loaded for it settles.
+    atEnd.current = false;
+    show(n);
+  };
+  useEffect(() => {
+    if (seeking === undefined) return;
+    if (!find(seeking) && further(seeking) && !heard.earlierFailed)
+      return heard.loadEarlier();
+    setSeeking(undefined);
+    if (find(seeking)) go(seeking);
+  });
+
   const box = useRef<EditorHandle>(null);
 
   const me = useQuery({ queryKey: qk.me, queryFn: getAuthMe });
-  const outbox = useOutbox(id, messages.data);
+  const outbox = useOutbox(id, messages);
   // What was said, and what is on its way to being: an answer is lit as it is pressed.
   const talk: RoomMessage[] = [
-    ...(messages.data ?? []),
+    ...(messages ?? []),
     ...outbox.unsent
       .filter((m) => m.state === "sending" || m.state === "sent")
       .map((m) => ({
@@ -621,28 +674,46 @@ function RoomView({
         className="md:min-h-0 md:flex-1 md:overflow-y-auto @beside:col-span-2 @beside:col-start-1 @beside:row-start-1"
       >
         <div className="mx-auto w-full max-w-3xl px-3 pt-0.5 pb-1 md:px-6 md:py-0.5 @beside:mr-0 @beside:pt-4">
-          {messages.isError ? (
+          {heard.failed ? (
             <p className="text-sm text-accent">
               What was said could not be loaded.{" "}
-              <button
-                className="underline"
-                onClick={() => void messages.refetch()}
-              >
+              <button className="underline" onClick={heard.retry}>
                 Try again
               </button>
             </p>
-          ) : messages.data?.length === 0 && !outbox.unsent.length ? (
+          ) : messages?.length === 0 && !outbox.unsent.length ? (
             <p className="text-sm text-muted">
               Nothing said yet.
               {closed ? "" : " Invite an agent, or say something."}
             </p>
           ) : (
             <ol className="flex flex-col gap-3">
-              {messages.data?.map((m) => (
+              {heard.more ? (
+                <li className="text-center text-xs text-faint">
+                  {heard.earlierFailed && !heard.earlierLoading
+                    ? "What was said before could not be loaded. "
+                    : null}
+                  <button
+                    type="button"
+                    disabled={heard.earlierLoading}
+                    onClick={heard.loadEarlier}
+                    className="py-1 enabled:hover:text-fg"
+                  >
+                    {heard.earlierLoading
+                      ? "Loading…"
+                      : heard.earlierFailed
+                        ? "Try again"
+                        : "Earlier"}
+                  </button>
+                </li>
+              ) : null}
+              {messages?.map((m) => (
                 <Message
                   key={m.id}
                   message={m}
-                  find={(n) => messages.data.find((each) => each.id === n)}
+                  find={find}
+                  further={further}
+                  go={go}
                   onTask={onTask}
                   picked={picked}
                   onSay={room && !closed ? say : undefined}
@@ -655,13 +726,15 @@ function RoomView({
                 />
               ))}
               {/* Once the messages are there, which is what says whether one arrived after all. */}
-              {messages.data &&
+              {messages &&
                 outbox.unsent.map((m) => (
                   <OnItsWay
                     key={m.key}
                     message={m}
                     author={me.data?.username ?? ""}
-                    find={(n) => messages.data.find((each) => each.id === n)}
+                    find={find}
+                    further={further}
+                    go={go}
                     onTask={onTask}
                     onResend={() => outbox.resend(m)}
                     onDiscard={() => outbox.discard(m)}
@@ -930,6 +1003,19 @@ function Agents({
   );
 }
 
+/** The first message on screen. Halving, for a list of hundreds asked at every step of a scroll. */
+function topmost(list: Element): Element | undefined {
+  const rows = list.querySelectorAll("[data-message]");
+  let from = 0;
+  let to = rows.length - 1;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (rows[middle]!.getBoundingClientRect().bottom > 0) to = middle;
+    else from = middle + 1;
+  }
+  return rows[from];
+}
+
 /** Brings a message on screen and lights it for a moment, as a row of the list that moved is. */
 function show(id: number) {
   const row = document.querySelector<HTMLElement>(`[data-message="${id}"]`);
@@ -949,10 +1035,32 @@ function show(id: number) {
  * whatever it is, with its first picture the same height beside them. Pressed, it goes there.
  *
  * One no longer there is said to be, rather than drawn as nothing: messages go after a week, and an
- * answer to something is not the same as something said.
+ * answer to something is not the same as something said. One that is only not loaded yet is gone to
+ * all the same.
  */
-function Answered({ id, message }: { id: number; message?: RoomMessage }) {
+function Answered({
+  id,
+  message,
+  further,
+  go,
+}: {
+  id: number;
+  message?: RoomMessage;
+  further: boolean;
+  go: (id: number) => void;
+}) {
   const box = "mb-1.5 flex w-full gap-2 border-l-[3px] border-line pl-2";
+  if (!message && further)
+    return (
+      <button
+        type="button"
+        title={`Go to @${id}`}
+        onClick={() => go(id)}
+        className={`${box} text-left text-xs text-muted hover:text-fg`}
+      >
+        @{id}, further up
+      </button>
+    );
   if (!message)
     return <p className={`${box} text-xs text-faint`}>@{id} is gone</p>;
   const { text } = readAnswers(readReply(message.body).text);
@@ -964,7 +1072,7 @@ function Answered({ id, message }: { id: number; message?: RoomMessage }) {
     <button
       type="button"
       title={`Go to @${id}`}
-      onClick={() => show(id)}
+      onClick={() => go(id)}
       className={`${box} items-center text-left text-xs text-muted hover:text-fg`}
     >
       {picture ? (
@@ -984,6 +1092,8 @@ function Answered({ id, message }: { id: number; message?: RoomMessage }) {
 function Message({
   message,
   find,
+  further,
+  go,
   onTask,
   picked,
   onSay,
@@ -992,6 +1102,9 @@ function Message({
   message: RoomMessage;
   /** Another of the room's messages, by its number. */
   find: (id: number) => RoomMessage | undefined;
+  /** Whether one that is not found may be further up than what is loaded. */
+  further: (id: number) => boolean;
+  go: (id: number) => void;
   onTask: (id: string) => void;
   /** Which of a message's answers the account gave it. */
   picked: (to: number, answers: string[]) => string | undefined;
@@ -1034,14 +1147,16 @@ function Message({
           </button>
         ) : null}
       </div>
-      {to === undefined ? null : <Answered id={to} message={find(to)} />}
+      {to === undefined ? null : (
+        <Answered id={to} message={find(to)} further={further(to)} go={go} />
+      )}
       {/* Nothing, for an answer with no words to it: what a task says there is that it has no
           description. */}
       {text.trim() ? (
         <Preview
           source={text}
           onMention={(id) => onTask(id)}
-          messages={{ has: (id) => find(id) !== undefined, show }}
+          messages={{ has: (id) => !!find(id) || further(id), show: go }}
         />
       ) : null}
       {answers.length > 0 ? (
@@ -1066,6 +1181,8 @@ function OnItsWay({
   message,
   author,
   find,
+  further,
+  go,
   onTask,
   onResend,
   onEdit,
@@ -1074,6 +1191,8 @@ function OnItsWay({
   message: Unsent;
   author: string;
   find: (id: number) => RoomMessage | undefined;
+  further: (id: number) => boolean;
+  go: (id: number) => void;
   onTask: (id: string) => void;
   onResend: () => void;
   /** Left out where there is no box to put it in. */
@@ -1093,12 +1212,14 @@ function OnItsWay({
           {lost ? "not sent" : "sending…"}
         </span>
       </div>
-      {to === undefined ? null : <Answered id={to} message={find(to)} />}
+      {to === undefined ? null : (
+        <Answered id={to} message={find(to)} further={further(to)} go={go} />
+      )}
       {text.trim() ? (
         <Preview
           source={text}
           onMention={(id) => onTask(id)}
-          messages={{ has: (id) => find(id) !== undefined, show }}
+          messages={{ has: (id) => !!find(id) || further(id), show: go }}
         />
       ) : null}
       {message.why ? (
