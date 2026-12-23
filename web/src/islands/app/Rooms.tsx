@@ -660,8 +660,8 @@ function Agents({ room, onInvite }: { room: string; onInvite: () => void }) {
             onClick={() => drop.mutate(agent.id)}
             className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg @beside:col-start-3 @beside:row-start-1 @beside:h-auto @beside:rounded-md @beside:p-1"
           >
-            {/* Heavier, or at this size its lines are thinner than a dialog's cross. */}
-            <CrossIcon className="size-3.5" strokeWidth={3} />
+            {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
+            <CrossIcon className="size-3.5" strokeWidth={2.5} />
           </button>
           <span className="max-w-24 shrink-0 truncate text-fg @beside:col-start-1 @beside:row-start-1 @beside:max-w-none @beside:text-sm">
             {agent.label}
