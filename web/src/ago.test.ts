@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
-import { ago, ahead, MONTH, WEEK } from "@app/ago";
+import { ago, ahead, MONTH, useAges, WEEK } from "@app/ago";
 
 const now = 1_800_000_000;
 const back = (seconds: number) => ago(now - seconds, now);
@@ -40,5 +41,27 @@ describe("ahead", () => {
     expect(ahead(now + 86400, now)).toBe("in 1 day");
     expect(ahead(now + 3 * 86400 + 600, now)).toBe("in 3 days");
     expect(ahead(now + 14 * 86400, now)).toBe("in 2 weeks");
+  });
+});
+
+describe("useAges", () => {
+  it("moves an age on while nothing else happens", () => {
+    vi.useFakeTimers();
+    try {
+      const at = Date.now() / 1000;
+      const { result, unmount } = renderHook(() => {
+        useAges();
+        return ago(at);
+      });
+      expect(result.current).toBe("just now");
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(result.current).toBe("1 min ago");
+      act(() => void vi.advanceTimersByTime(120_000));
+      expect(result.current).toBe("3 mins ago");
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

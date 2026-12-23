@@ -1,3 +1,5 @@
+import { useEffect, useReducer } from "react";
+
 /**
  * How long ago, in the coarsest unit that still says something.
  *
@@ -58,4 +60,19 @@ function count(n: number, unit: string): string {
 function units(n: number, unit: string): string {
   const whole = Math.floor(n);
   return `${whole} ${unit}${whole === 1 ? "" : "s"}`;
+}
+
+/**
+ * Draws what is under it again twice a minute, for the ages there.
+ *
+ * An age is worked out as it is drawn, and a page nobody touches is not drawn again: "closed just
+ * now" went on saying so until something changed. Asked for once, at the top of the app, since
+ * nothing below holds on to what it drew.
+ */
+export function useAges(): void {
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const timer = window.setInterval(draw, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 }

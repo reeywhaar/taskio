@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { useAges } from "@app/ago";
 import { getTags, putTagsOrder } from "@app/api/actions/tags";
 import {
   getTasks,
@@ -47,6 +48,7 @@ import {
 export function App() {
   const { location, go, replace, close } = useLocation();
   useLive();
+  useAges();
   /**
    * The tasks picked on the list, or null when not picking: never empty, since unticking the last
    * one ends it. Held here rather than in the list
