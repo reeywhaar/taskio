@@ -22,6 +22,12 @@ const plain = (source: string, limit?: number) =>
     .map((piece) => (piece.br ? "\n" : piece.text))
     .join("");
 
+/** As a room draws it, where the only message is 337. */
+const room = (source: string) =>
+  render(source, (id) => id === 337)
+    .map((b) => (b instanceof Rendered ? b.html : b.source))
+    .join("");
+
 describe("render", () => {
   /**
    * The description is not always written by the person reading it: an agent summarising a web
@@ -65,6 +71,14 @@ describe("render", () => {
     expect(box.querySelector("a")?.title).toBe(
       "see @8qw4tz9k <img src=x onerror=alert(1)>",
     );
+  });
+
+  it("turns the number of a message there is into a button, in a room only", () => {
+    expect(room("The update is in @337.")).toContain('data-to="337"');
+    expect(room("@337 has it")).toContain('data-to="337"');
+    expect(room("@338 is gone, v1@337 a version")).not.toContain("data-to");
+    expect(room("`@337`")).not.toContain("data-to");
+    expect(page("The update is in @337.")).not.toContain("data-to");
   });
 
   it("keeps an image, which is the whole point of the editor", () => {

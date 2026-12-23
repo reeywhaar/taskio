@@ -297,11 +297,12 @@ describe("Rooms", () => {
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
-    // On a phone, from the menu: the same three as stand on the line of a wide window.
+    // On a phone, from the menu: the same three as stand on the line of a wide window, and the
+    // agents, which stand there too.
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Rename", "Close", "Delete…"]);
+    ).toEqual(["Agents 0", "Rename", "Close", "Delete…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -394,13 +395,13 @@ describe("Rooms", () => {
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
-    const first = await screen.findByTitle("Go to #2");
+    const first = await screen.findByTitle("Go to @2");
     expect(first.textContent).toBe("builder Tests pass. Ready for a look.");
     // What that one answered is not part of what it says.
-    expect(screen.getByTitle("Go to #3").textContent).toBe("judge Looking.");
-    expect(screen.getByText("#99 is gone")).toBeDefined();
+    expect(screen.getByTitle("Go to @3").textContent).toBe("judge Looking.");
+    expect(screen.getByText("@99 is gone")).toBeDefined();
     // An answer with no words says nothing of its own, and not that it lacks a description.
-    expect(screen.getByTitle("Go to #1")).toBeDefined();
+    expect(screen.getByTitle("Go to @1")).toBeDefined();
     expect(screen.queryByText(/No description/)).toBeNull();
     // The shortcode is drawn, and not shown as well.
     expect(screen.queryByText(/reply-to/)).toBeNull();
@@ -524,10 +525,60 @@ describe("Rooms", () => {
     );
   });
 
-  it("lights none when it was answered in other words", async () => {
+  it("keeps an answer lit when more is said to it, from wherever it was given", async () => {
     messages = [
       say(7, "Keep the old one?\n[[answer: Yes]]\n[[answer: No]]"),
-      { ...say(8, "[[reply-to: @7]]\nYes"), agent: false },
+      { ...say(8, "[[reply-to: @7]]\nyes"), agent: false },
+      { ...say(9, "[[reply-to: @7]]\nAnd paint it"), agent: false },
+      // Another agent saying the word is not the account giving the answer.
+      say(10, "[[reply-to: @7]]\nNo"),
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByRole("button", { name: "Yes" });
+    expect(lit()).toEqual(["Yes"]);
+  });
+
+  it("goes to a message by its number in the text", async () => {
+    messages = [say(7, "The plan."), say(8, "See @7, and not @99.")];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "@7" }));
+    expect(
+      document.querySelector('[data-message="7"]')?.classList.contains("flash"),
+    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "@99" })).toBeNull();
+  });
+
+  it("opens the agents from the menu, and an invitation over them", async () => {
+    tokens = [
+      {
+        id: "judge",
+        label: "judge",
+        room: PLANNING,
+        revoked_at: null,
+        last_used_at: Date.now() / 1000,
+      } as Token,
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByRole("button", { name: "Drop judge" });
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Agents 1" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Agents");
+    expect(within(dialog).getByText("listening")).toBeDefined();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Invite/ }));
+    await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(2));
+  });
+
+  it("lights none when it was answered only in other words", async () => {
+    messages = [
+      say(7, "Keep the old one?\n[[answer: Yes]]\n[[answer: No]]"),
+      { ...say(8, "[[reply-to: @7]]\nMaybe"), agent: false },
       { ...say(9, "[[reply-to: @7]]\nAsk me tomorrow"), agent: false },
     ];
     mount(
@@ -537,7 +588,7 @@ describe("Rooms", () => {
     expect(lit()).toEqual([]);
     // How the question starts, above each answer to it, without the lines of its buttons.
     expect(
-      screen.getAllByTitle("Go to #7").map((quote) => quote.textContent),
+      screen.getAllByTitle("Go to @7").map((quote) => quote.textContent),
     ).toEqual(["judge Keep the old one?", "judge Keep the old one?"]);
   });
 

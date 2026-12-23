@@ -524,7 +524,7 @@ Two shortcodes are read in a body, each in double brackets, so a line written fo
 never taken for one. In backticks they are text.
 
 **`[[reply-to: @42]]` on the first line answers message 42** of the same room, and is drawn as how
-that message starts.
+that message starts. `@42` anywhere else in a body is drawn as a link to that message.
 
 **Two to five of `[[answer: Yes]]` at the end of an agent's message are drawn as buttons**, one for
 each. Pressing one says its words as a reply to that message, so an agent reads the answer like any

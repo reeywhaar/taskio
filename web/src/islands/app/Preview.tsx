@@ -8,7 +8,12 @@ import {
 
 import { addCopyButtons } from "@app/codeblocks";
 import { Boundary } from "@app/components/Boundary";
-import { render, toggleCheck, Unrendered } from "@app/markdown";
+import {
+  type HasMessage,
+  render,
+  toggleCheck,
+  Unrendered,
+} from "@app/markdown";
 
 /**
  * A description as it reads: the words, with nothing to write in.
@@ -17,12 +22,15 @@ import { render, toggleCheck, Unrendered } from "@app/markdown";
  * place, read instead of written, and Edit in the title bar turns it back.
  *
  * Three things in it answer a press. A box ticks, which is an edit to the text it was rendered
- * from — the box itself, so the words beside it can be selected like any others. A mention opens that task, read the same way, over this one. And a code block copies.
+ * from — the box itself, so the words beside it can be selected like any others. A mention opens
+ * that task, read the same way, over this one, or in a room goes to the message it numbers. And a
+ * code block copies.
  */
 export function Preview({
   source,
   onChange,
   onMention,
+  messages,
 }: {
   source: string;
   /** A tick, as the text with that box flipped. Left out, the boxes do not tick: a comment is
@@ -30,6 +38,8 @@ export function Preview({
   onChange?: (next: string) => void;
   /** A mention pressed, by the id it names, and the comment's number when it names one. */
   onMention: (id: string, comment?: number) => void;
+  /** In a room, the messages a number in it may name, and how to go to one. */
+  messages?: { has: HasMessage; show: (id: number) => void };
 }) {
   const box = useRef<HTMLDivElement>(null);
 
@@ -59,6 +69,11 @@ export function Preview({
       onMention(chip.getAttribute("data-task") ?? "", comment);
       return;
     }
+    const numbered = e.target.closest("button.mention[data-to]");
+    if (numbered) {
+      messages?.show(Number(numbered.getAttribute("data-to")));
+      return;
+    }
     // The box and nothing else. A press anywhere on the item ticked it, and a drag to select
     // its words ends in a click: the tick redrew the item, and the selection went with it.
     if (e.target.closest(".box")) tick(e.target);
@@ -84,6 +99,7 @@ export function Preview({
       <Rendered
         ref={box}
         source={source}
+        has={messages?.has}
         className="prose shrink-0 text-sm"
         onClick={press}
         onKeyDown={key}
@@ -95,11 +111,12 @@ export function Preview({
 /** A component of its own, so the boundary around it catches what the parser throws. */
 function Rendered({
   source,
+  has,
   ...rest
-}: { source: string } & ComponentProps<"div">) {
+}: { source: string; has?: HasMessage } & ComponentProps<"div">) {
   return (
     <div {...rest}>
-      {render(source).map((block, i) =>
+      {render(source, has).map((block, i) =>
         block instanceof Unrendered ? (
           <p
             key={i}

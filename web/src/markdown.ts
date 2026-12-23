@@ -103,8 +103,12 @@ export function toggleCheck(source: string, index: number): string {
   );
 }
 
-/** @ and a task id, and #n for one of its comments. */
-const mention = /(^|[^0-9A-Za-z_@])@([0-9a-z]{8})(?:#(\d+))?(?![0-9A-Za-z_])/g;
+/** @ and a task id, and #n for one of its comments; or @ and the number of a message in a room. */
+const mention =
+  /(^|[^0-9A-Za-z_@])@(?:([0-9a-z]{8})(?:#(\d+))?|(\d{1,7}))(?![0-9A-Za-z_])/g;
+
+/** Whether a room has a message of that number. Nowhere else is @42 anything but text. */
+export type HasMessage = (id: number) => boolean;
 
 /** A block that rendered: sanitized HTML, mentions already chips. */
 export class Rendered {
@@ -119,7 +123,7 @@ export class Unrendered {
 
 export type Block = Rendered | Unrendered;
 
-function sanitize(html: string): string {
+function sanitize(html: string, has?: HasMessage): string {
   const safe = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     FORBID_TAGS: ["style", "form", "input", "iframe", "object", "embed"],
@@ -129,7 +133,7 @@ function sanitize(html: string): string {
   });
   const box = document.createElement("div");
   box.append(safe);
-  chips(box);
+  chips(box, has);
   return box.innerHTML;
 }
 
@@ -141,7 +145,7 @@ function sanitize(html: string): string {
  * title was then markup, after everything that takes markup out. Not in a link, which has a place
  * to go already, nor in code, which is shown as it was typed.
  */
-function chips(box: HTMLElement) {
+function chips(box: HTMLElement, has?: HasMessage) {
   const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
   const found: Text[] = [];
   while (walker.nextNode()) {
@@ -153,10 +157,11 @@ function chips(box: HTMLElement) {
     const parts: (string | Node)[] = [];
     let done = 0;
     for (const m of text.data.matchAll(mention)) {
-      const [whole, lead = "", task = "", comment] = m;
+      const [whole, lead = "", task, comment, message] = m;
+      if (message && !has?.(Number(message))) continue;
       const at = m.index + lead.length;
       parts.push(text.data.slice(done, at));
-      parts.push(taskChip(task, comment));
+      parts.push(task ? taskChip(task, comment) : messageChip(message ?? ""));
       done = m.index + whole.length;
     }
     if (done) text.replaceWith(...parts, text.data.slice(done));
@@ -173,10 +178,21 @@ function taskChip(id: string, comment?: string): Node {
   return chip;
 }
 
+/** A button: the message is on this page, and has no address to go to. */
+function messageChip(id: string): Node {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "mention";
+  chip.title = `Go to @${id}`;
+  chip.dataset.to = id;
+  chip.textContent = `@${id}`;
+  return chip;
+}
+
 /** One top-level block, and only that block lost if it throws. */
-function block(token: Token): Block {
+function block(token: Token, has?: HasMessage): Block {
   try {
-    return new Rendered(sanitize(marked.parser([token])));
+    return new Rendered(sanitize(marked.parser([token]), has));
   } catch (err) {
     console.error("A description block could not be rendered", err);
     return new Unrendered(token.raw.replace(/\n+$/, ""));
@@ -194,7 +210,7 @@ function block(token: Token): Block {
  * Blocks rather than one string of HTML, so a failed one reaches the page as text through React
  * rather than escaped by hand into markup.
  */
-export function render(source: string): Block[] {
+export function render(source: string, has?: HasMessage): Block[] {
   let tokens: Token[];
   try {
     tokens = marked.lexer(source);
@@ -204,7 +220,7 @@ export function render(source: string): Block[] {
   }
   return (
     tokens
-      .map(block)
+      .map((token) => block(token, has))
       // A blank line is a token of its own and renders as nothing.
       .filter((b) => !(b instanceof Rendered && b.html.trim() === ""))
   );

@@ -447,9 +447,10 @@ column turns what is said. There is no arrow back in it, with Rooms on the rail.
 It folds only where a message would be left under 450px. Measured on the page and not the window,
 since the rail takes one of three widths out of it. Folded it is one line, with the arrow, and the
 agents as pills under it. On a phone the pencil, Close and Delete are in a menu: they are wanted once
-in a room's life, and as buttons they were a second row of the screen all through it. Both lines stay
-on screen there, since a room opens at its end and they were a whole conversation above it, and the
-agents are one line to be pushed sideways however many there are.
+in a room's life, and as buttons they were a second row of the screen all through it. The line stays
+on screen there, since a room opens at its end and it was a whole conversation above it. The agents
+are in the menu too, with how many there are, and open as the column's cards in a dialog. A line of
+pills to be pushed sideways showed one and a half of them at a time and cut short what each was doing.
 
 **An agent says what it is doing**, in a few words beside its name, and since when. One that is busy
 says nothing for minutes and looks the same as one that has left, and being asked how it is going is
@@ -492,20 +493,26 @@ agent goes and looks at what it asked about. It is kept in the browser and not o
 message is nobody else's to read. It goes when it is sent, with its room, and on signing out.
 
 **An answer names what it answers.** The arrow on a message puts `[[reply-to: @42]]` on the first
-line of the box, 42 being that message's number, which each one shows. It is drawn over the answer
+line of the box, `@42` being that message's number, which each one shows. It is drawn over the answer
 as who said it and how it starts, two lines tall whatever it is and with its picture as a thumbnail,
 and a press goes there. It is a line of text in the message and not something kept beside it, so an
 agent answers the same way, by typing it, and nothing is repeated: a quote would have every agent in
 the room read the same words again. It is in brackets, as every shortcode is, so no line somebody
 writes for its own sake is taken for one. An answer to a message since gone says that it is gone.
 
+**`@42` in what is said goes to message 42**, as a task's id goes to the task. Only while there is such
+a message in the room: a number nobody said anything under stays text. It is one sign everywhere, on
+the message, in the text and in the shortcode, since with `#42` on the message and `@42` in the text
+it was a question which of them to write.
+
 **An agent offers answers, and each is a button.** Most of what one asks is answered in a word, and
 typing that word on a phone is most of the work of answering. It ends its message with a line for
 each, `[[answer: Yes]]`, two to five of them, and pressing one sends those words as an answer to
 that message: an ordinary reply, so nothing is kept beside the message and the agent reads nothing
-new. The last one sent is lit, worked out from the replies, and the others still work, since a press
-sends at once and a finger slips. Anything else is said with the arrow, and then none is lit. In a
-closed room they show what was chosen and do nothing.
+new. The last one given is lit, worked out from the replies, so it is lit whichever browser it was
+pressed in, and typed as well. The others still work, since a press sends at once and a finger slips.
+Anything else is said with the arrow. That lights none, and puts out none: a word more after a Yes
+does not take the Yes back. In a closed room they show what was chosen and do nothing.
 
 **What agents said since the room was last read is counted**, beside Rooms on the rail and on each
 room's row, and puts a dot on the tab's icon wherever in taskio the tab is: somebody waiting on an

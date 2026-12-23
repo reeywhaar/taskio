@@ -342,6 +342,8 @@ function RoomView({
     queryFn: () => getAllRoomMessages(id),
   });
   const [inviting, setInviting] = useState(false);
+  const [listing, setListing] = useState(false);
+  const agents = useAgents(id);
   const [renaming, setRenaming] = useState(false);
 
   const { status, remove, askRemove } = useChanges(id, room?.title, onBack);
@@ -423,13 +425,15 @@ function RoomView({
 
   const box = useRef<EditorHandle>(null);
 
-  /** What the account last said to a message, in the words it said it. */
-  const replied = (to: number) => {
-    const mine = messages.data?.filter(
-      (m) => !m.agent && readReply(m.body).to === to,
-    );
-    const latest = mine?.at(-1);
-    return latest && readReply(latest.body).text.trim();
+  /** The last of a message's answers the account gave it, pressed or typed, and from wherever.
+   *  Something more said to it afterwards does not take that back. */
+  const picked = (to: number, answers: string[]) => {
+    const given = messages.data
+      ?.filter((m) => !m.agent && readReply(m.body).to === to)
+      .map((m) => readReply(m.body).text.trim())
+      .filter((text) => answers.some((answer) => same(answer, text)))
+      .at(-1);
+    return given && answers.find((answer) => same(answer, given));
   };
   // What somebody says themselves is always brought into view.
   const toEnd = () => {
@@ -512,6 +516,20 @@ function RoomView({
                 <Menu name="More" label={<MoreIcon className="size-4" />}>
                   {(close) => (
                     <>
+                      {closed ? null : (
+                        <MenuItem
+                          aria-haspopup="dialog"
+                          onClick={() => {
+                            close();
+                            setListing(true);
+                          }}
+                        >
+                          Agents{" "}
+                          <span className="text-faint tabular-nums">
+                            {agents.length}
+                          </span>
+                        </MenuItem>
+                      )}
                       <MenuItem
                         onClick={() => {
                           close();
@@ -569,6 +587,7 @@ function RoomView({
             messages={messages.data ?? []}
             onInvite={() => setInviting(true)}
             onSaid={toEnd}
+            className="mt-1 flex-wrap gap-1.5 py-1 max-md:hidden @beside:col-span-2 @beside:row-start-3 @beside:-mx-2 @beside:min-h-0 @beside:flex-col @beside:flex-nowrap @beside:gap-2 @beside:overflow-y-auto @beside:px-2"
           />
         ) : null}
       </div>
@@ -602,7 +621,7 @@ function RoomView({
                   find={(n) => messages.data.find((each) => each.id === n)}
                   onTask={onTask}
                   room={id}
-                  replied={replied}
+                  picked={picked}
                   onSaid={room && !closed ? toEnd : undefined}
                   onReply={
                     room && !closed
@@ -627,6 +646,21 @@ function RoomView({
 
       {room ? (
         <>
+          {/* Before the invitation, which opens over it and leaves the new one in it. */}
+          <Dialog
+            open={listing && !closed}
+            onClose={() => setListing(false)}
+            title="Agents"
+          >
+            <Agents
+              room={id}
+              messages={messages.data ?? []}
+              onInvite={() => setInviting(true)}
+              onSaid={toEnd}
+              cards
+              className="flex-col gap-2"
+            />
+          </Dialog>
           <InviteDialog
             room={room}
             open={inviting}
@@ -689,9 +723,30 @@ function doing(agent: Token, messages: RoomMessage[]): [string, number?] {
   return [here ? "listening" : "away", agent.last_used_at];
 }
 
+/** An answer typed is the answer pressed, whichever case it was typed in. */
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The agents let into a room and not let go, in the order they were let in, so one more goes at the
+ *  end and moves nobody. */
+function useAgents(room: string): Token[] {
+  const tokens = useQuery({
+    queryKey: qk.tokens,
+    queryFn: getTokens,
+    refetchInterval: 15_000,
+  });
+  return (
+    (tokens.data?.tokens ?? [])
+      .filter((token) => token.room === room && !token.revoked_at)
+      // In place, on the array filter just made: toReversed is newer than what this is built for.
+      // eslint-disable-next-line unicorn/no-array-reverse
+      .reverse()
+  );
+}
+
 /**
  * Who has been let in, each with a way to let them go: pills in a row, or cards in the column a
- * room has where there is space for one, which read whole what a pill cuts short.
+ * room has where there is space for one, which read whole what a pill cuts short. On a phone they
+ * are cards too, in a dialog the menu opens: a line of pills there showed one of them and a half.
  *
  * An agent that stopped listening says nothing about it: the room goes on looking the same and
  * nobody answers, so each says when it was last heard from. Asked again every few seconds, because
@@ -702,18 +757,19 @@ function Agents({
   messages,
   onInvite,
   onSaid,
+  cards = false,
+  className,
 }: {
   room: string;
   messages: RoomMessage[];
   onInvite: () => void;
   onSaid: () => void;
+  /** Cards wherever it is, and not only in the column. */
+  cards?: boolean;
+  className: string;
 }) {
   const client = useQueryClient();
-  const tokens = useQuery({
-    queryKey: qk.tokens,
-    queryFn: getTokens,
-    refetchInterval: 15_000,
-  });
+  const agents = useAgents(room);
   const drop = useMutation({
     mutationFn: deleteTokensById,
     onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
@@ -725,19 +781,11 @@ function Agents({
       return client.invalidateQueries({ queryKey: qk.rooms });
     },
   });
-  // In the order they were let in, so one more goes at the end and moves nobody.
-  const agents = (tokens.data?.tokens ?? [])
-    .filter((token) => token.room === room && !token.revoked_at)
-    // In place, on the array filter just made: toReversed is newer than what this is built for.
-    // eslint-disable-next-line unicorn/no-array-reverse
-    .reverse();
   return (
-    // One line on a phone however many there are, to be pushed sideways: it stays on screen, and a
-    // second and third line of it would too. Padded, or the edge they scroll under cuts off what a
-    // raised thing casts.
     <ul
       aria-label="Agents"
-      className="mt-1 flex gap-1.5 py-1 max-md:-mx-3 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] md:flex-wrap max-md:[&::-webkit-scrollbar]:hidden @beside:col-span-2 @beside:row-start-3 @beside:-mx-2 @beside:min-h-0 @beside:flex-col @beside:flex-nowrap @beside:gap-2 @beside:overflow-y-auto @beside:px-2"
+      data-cards={cards || undefined}
+      className={`flex ${className}`}
     >
       {agents.map((agent) => {
         const [words, since] = doing(agent, messages);
@@ -754,7 +802,7 @@ function Agents({
             // One width, whatever it says: as wide as its words, every change to one of them moved
             // all those after it. A card is as tall whatever it says, for the same reason: its name,
             // and two lines of what it is doing. Its corners are every card's, and not a pill's.
-            className="raised flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted @beside:grid @beside:h-auto @beside:w-full @beside:grid-cols-[minmax(0,auto)_1fr_auto_auto] @beside:gap-y-0.5 @beside:rounded-lg @beside:[corner-shape:squircle]! @beside:py-2 @beside:pr-2 @beside:pl-3"
+            className="raised flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted card:grid card:h-auto card:w-full card:grid-cols-[minmax(0,auto)_1fr_auto_auto] card:gap-y-0.5 card:rounded-lg card:[corner-shape:squircle]! card:py-2 card:pr-2 card:pl-3"
           >
             {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
               it is let back in with a new invitation. */}
@@ -764,19 +812,19 @@ function Agents({
               title="Drop"
               disabled={drop.isPending}
               onClick={() => drop.mutate(agent.id)}
-              className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg @beside:col-start-4 @beside:row-start-1 @beside:h-auto @beside:rounded-md @beside:p-1"
+              className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg card:col-start-4 card:row-start-1 card:h-auto card:rounded-md card:p-1"
             >
               {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
               <CrossIcon className="size-3.5" strokeWidth={2.5} />
             </button>
-            <span className="max-w-24 shrink-0 truncate text-fg @beside:col-start-1 @beside:row-start-1 @beside:max-w-none @beside:text-sm">
+            <span className="max-w-24 shrink-0 truncate text-fg card:col-start-1 card:row-start-1 card:max-w-none card:text-sm">
               {agent.label}
             </span>
-            <span className="min-w-0 flex-1 truncate @beside:col-span-4 @beside:row-start-2 @beside:line-clamp-2 @beside:h-8 @beside:leading-4 @beside:break-words @beside:whitespace-normal">
+            <span className="min-w-0 flex-1 truncate card:col-span-4 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal">
               {words}
             </span>
             {since ? (
-              <span className="shrink-0 text-faint tabular-nums @beside:col-start-3 @beside:row-start-1">
+              <span className="shrink-0 text-faint tabular-nums card:col-start-3 card:row-start-1">
                 {brief(since)}
               </span>
             ) : null}
@@ -790,7 +838,7 @@ function Agents({
                 title="Ask whether it is here"
                 disabled={ask.isPending}
                 onClick={() => ask.mutate(agent.label)}
-                className="shrink-0 pl-1 text-faint opacity-70 hover:text-fg hover:opacity-100 disabled:opacity-50 @beside:col-start-2 @beside:row-start-1 @beside:justify-self-start @beside:pl-0"
+                className="shrink-0 pl-1 text-faint opacity-70 hover:text-fg hover:opacity-100 disabled:opacity-50 card:col-start-2 card:row-start-1 card:justify-self-start card:pl-0"
               >
                 poke
               </button>
@@ -804,7 +852,7 @@ function Agents({
           type="button"
           aria-haspopup="dialog"
           onClick={onInvite}
-          className="inline-flex h-7 items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 text-xs whitespace-nowrap text-muted hover:border-faint hover:text-fg @beside:h-8 @beside:w-full @beside:justify-center @beside:rounded-lg @beside:[corner-shape:squircle]!"
+          className="inline-flex h-7 items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 text-xs whitespace-nowrap text-muted hover:border-faint hover:text-fg card:h-8 card:w-full card:justify-center card:rounded-lg card:[corner-shape:squircle]!"
         >
           <PlusIcon strokeWidth={3} /> Invite agent
         </button>
@@ -837,7 +885,7 @@ function show(id: number) {
 function Answered({ id, message }: { id: number; message?: RoomMessage }) {
   const box = "mb-1.5 flex w-full gap-2 border-l-[3px] border-line pl-2";
   if (!message)
-    return <p className={`${box} text-xs text-faint`}>#{id} is gone</p>;
+    return <p className={`${box} text-xs text-faint`}>@{id} is gone</p>;
   const { text } = readAnswers(readReply(message.body).text);
   const picture = firstPicture(text);
   const words = excerpt(text)
@@ -846,7 +894,7 @@ function Answered({ id, message }: { id: number; message?: RoomMessage }) {
   return (
     <button
       type="button"
-      title={`Go to #${id}`}
+      title={`Go to @${id}`}
       onClick={() => show(id)}
       className={`${box} items-center text-left text-xs text-muted hover:text-fg`}
     >
@@ -869,7 +917,7 @@ function Message({
   find,
   onTask,
   room,
-  replied,
+  picked,
   onSaid,
   onReply,
 }: {
@@ -878,8 +926,8 @@ function Message({
   /** Another of the room's messages, by its number. */
   find: (id: number) => RoomMessage | undefined;
   onTask: (id: string) => void;
-  /** What the account last said to a message. */
-  replied: (to: number) => string | undefined;
+  /** Which of a message's answers the account gave it. */
+  picked: (to: number, answers: string[]) => string | undefined;
   /** One of the answers it offers was sent. Left out where nothing more can be said. */
   onSaid?: () => void;
   /** Answers it. Left out where nothing more can be said. */
@@ -899,8 +947,8 @@ function Message({
       <div className="mb-1 flex items-center gap-2 text-xs">
         <span className="font-semibold text-fg">{message.author}</span>
         {message.agent ? <span className="text-faint">agent</span> : null}
-        {/* What an agent calls it by, and what a reply names. */}
-        <span className="ml-auto text-faint tabular-nums">#{message.id}</span>
+        {/* What an agent calls it by, and what a reply names, written as both write it. */}
+        <span className="ml-auto text-faint tabular-nums">@{message.id}</span>
         <time
           className="text-faint"
           dateTime={new Date(message.created_at * 1000).toISOString()}
@@ -923,14 +971,18 @@ function Message({
       {/* Nothing, for an answer with no words to it: what a task says there is that it has no
           description. */}
       {text.trim() ? (
-        <Preview source={text} onMention={(id) => onTask(id)} />
+        <Preview
+          source={text}
+          onMention={(id) => onTask(id)}
+          messages={{ has: (id) => find(id) !== undefined, show }}
+        />
       ) : null}
       {answers.length > 0 ? (
         <Answers
           room={room}
           to={message.id}
           answers={answers}
-          picked={replied(message.id)}
+          picked={picked(message.id, answers)}
           onSaid={onSaid}
         />
       ) : null}
@@ -942,8 +994,8 @@ function Message({
  * What an agent offers as answers, each a button that says it: most of what one asks is answered in
  * a word. A press sends a reply like any other, so the agent reads nothing new.
  *
- * The one last said is lit, and the others still work, since a press sends at once and a finger
- * slips. Answered in other words, none is.
+ * The one last given is lit, and the others still work, since a press sends at once and a finger
+ * slips. Answered only in other words, none is.
  */
 function Answers({
   room,

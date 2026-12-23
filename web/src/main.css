@@ -70,6 +70,17 @@
   --container-beside: 47.125rem;
 }
 
+/* What an agent in a room is drawn with as a card: in the column a room has, and in a list that asks
+   for cards at any width. */
+@custom-variant card {
+  @container (width >= 47.125rem) {
+    @slot;
+  }
+  [data-cards] & {
+    @slot;
+  }
+}
+
 /*
  * Dark is a plain override of the same variables, not a second @theme: @theme is hoisted to the
  * top level whatever it is nested in, so one inside a media query silently replaces the light
@@ -520,6 +531,11 @@ textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.9em;
   text-decoration: none;
+}
+
+/* A message's number in a room, which goes to it. Drawn as a task's id is, so it points the same. */
+button.mention {
+  cursor: pointer;
 }
 
 /*
