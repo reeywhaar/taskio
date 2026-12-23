@@ -30,7 +30,7 @@ export type Filters = {
   /**
    * The project's slug, or empty for the default — the same rule as the server's, so a URL
    * with no project in it means one place whoever reads it. All but a bare / somebody has just
-   * come to, which is their last project: see arrive.
+   * come to, which is the list they last had open: see arrive.
    */
   project: string;
   /** A flat and() of slugs. Anything richer came from outside and is dropped. */
@@ -126,6 +126,13 @@ export function printScope(tags: string[], any: boolean): string {
 export function printAnd(tags: string[]): string {
   if (tags.length === 0) return "";
   return tags.length === 1 ? `and(${tags[0]})` : `and(${tags.join(",")})`;
+}
+
+/** Two sets of tags, compared as sets: the order they were lit in is not part of the filter. */
+export function same(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const inA = new Set(a);
+  return b.every((slug) => inA.has(slug));
 }
 
 /** What the tab is called with nothing lit. */

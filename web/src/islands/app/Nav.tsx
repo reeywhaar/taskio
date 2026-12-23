@@ -24,7 +24,7 @@ import {
   type EditingProject,
 } from "@app/islands/app/ProjectDialog";
 import { markURI } from "@app/mark";
-import { href, title, type Location } from "@app/islands/app/route";
+import { href, same, title, type Location } from "@app/islands/app/route";
 import { keepUnsentOf } from "@app/outbox";
 import { keepDraftsOf } from "@app/roomDrafts";
 
@@ -622,13 +622,6 @@ function Groups({
       </ul>
     </li>
   );
-}
-
-/** Two sets of tags, compared as sets: the order they were lit in is not part of the filter. */
-function same(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  const inA = new Set(a);
-  return b.every((slug) => inA.has(slug));
 }
 
 /**
