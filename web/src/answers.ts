@@ -3,10 +3,13 @@
  * that sends it.
  *
  * Written in the message, as what it answers is, and in brackets for the same reason: see replyTo. On
- * lines of their own, one or several to a line, and with brackets in them if they like. One is not a choice and more than five are not a quick
- * one, so either stays the text it was typed as, as do any further up, or in a block of code.
+ * lines of their own, one or several to a line, and with brackets in them if they like. One is not a
+ * choice and more than five are not a quick one, so either stays the text it was typed as, as do any
+ * further up, or in a block of code.
  */
-const CODE = /\[\[\s*answer:\s*(\S.*?)\s*\]\](?!\])/gi;
+// Whatever is between, trimmed after: three ways to match a space, one after another, took seconds
+// over a long run of them.
+const CODE = /\[\[\s*answer:(.*?)\]\](?!\])/gi;
 const FENCE = /^\s*(```|~~~)/;
 
 export function readAnswers(body: string): { text: string; answers: string[] } {
@@ -15,8 +18,10 @@ export function readAnswers(body: string): { text: string; answers: string[] } {
   let end = lines.length;
   // Up from the end, over nothing but answers and the empty lines between them.
   while (end > 0 && !lines[end - 1]!.replace(CODE, "").trim()) {
-    const here = [...lines[end - 1]!.matchAll(CODE)].map((code) => code[1]!);
-    found.unshift(...here);
+    const here = [...lines[end - 1]!.matchAll(CODE)].map((code) =>
+      code[1]!.trim(),
+    );
+    found.unshift(...here.filter(Boolean));
     end--;
   }
   const answers = [...new Set(found)];

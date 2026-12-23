@@ -38,6 +38,15 @@ describe("answers", () => {
     expect(asked(offer("1", "2", "3", "4", "5"))).toHaveLength(5);
   });
 
+  // An agent can write anything, and the page that draws it is everybody's.
+  it("reads a message written to be slow at once", () => {
+    const starts = "[[answer: x".repeat(900);
+    const body = starts + " ".repeat(20_000 - starts.length);
+    const began = performance.now();
+    expect(asked(`${body}.`)).toEqual([]);
+    expect(performance.now() - began).toBeLessThan(500);
+  });
+
   it("reads none further up, nor in a block of code", () => {
     const two = offer("Yes", "No");
     expect(asked(`${two}\nis how it is written`)).toEqual([]);
