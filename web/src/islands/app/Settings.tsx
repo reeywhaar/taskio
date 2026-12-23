@@ -20,6 +20,7 @@ import {
   postTokensByIdExtend,
   postTokensByIdRotate,
 } from "@app/api/actions/tokens";
+import { getRooms } from "@app/api/actions/rooms";
 import type { Token } from "@app/api/types";
 import { qk } from "@app/api/keys";
 import { Boundary } from "@app/components/Boundary";
@@ -427,6 +428,12 @@ export function Tokens() {
   const confirm = useConfirm();
   const client = useQueryClient();
   const tokens = useQuery({ queryKey: qk.tokens, queryFn: getTokens });
+  // For the title of the room a room's token reaches, and only when there is one to name.
+  const rooms = useQuery({
+    queryKey: qk.roomList,
+    queryFn: getRooms,
+    enabled: tokens.data?.tokens.some((token) => token.room) ?? false,
+  });
   const [minting, setMinting] = useState(false);
   const [editing, setEditing] = useState<Token | null>(null);
   /** The secret a rotation handed back, shown once, and whose it is. */
@@ -500,8 +507,15 @@ export function Tokens() {
               <span className="font-mono text-xs text-faint">{token.id}</span>
               <span>{token.label}</span>
               {/* A chip per project it reaches, with what confines it there — or one saying it
-                  reaches them all, which is what a token with no rows does. */}
-              {token.projects.length === 0 ? (
+                  reaches them all, which is what a token with no rows does. A room's token has
+                  no rows either and reaches none of them, so it says its room. */}
+              {token.room ? (
+                <span className="rounded-full bg-shade px-2 py-0.5 text-xs text-muted">
+                  room ·{" "}
+                  {rooms.data?.rooms.find((r) => r.id === token.room)?.title ??
+                    token.room}
+                </span>
+              ) : token.projects.length === 0 ? (
                 <span className="rounded-full bg-shade px-2 py-0.5 text-xs text-muted">
                   every project
                 </span>
@@ -538,9 +552,13 @@ export function Tokens() {
                       Extend
                     </Button>
                   ) : null}
-                  <Button variant="link" onClick={() => setEditing(token)}>
-                    Edit
-                  </Button>
+                  {/* Not a room's: what it reaches is its room, and its name is what it has
+                      been signing with there. */}
+                  {token.room ? null : (
+                    <Button variant="link" onClick={() => setEditing(token)}>
+                      Edit
+                    </Button>
+                  )}
                   {/* Asked, because the secret in use stops at once: whatever holds it is broken
                       until it is given the new one. Everything else about the token stays. Not
                       on an agent's, which is given a new link rather than a new secret. */}

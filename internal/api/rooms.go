@@ -1,0 +1,312 @@
+package api
+
+import (
+	_ "embed"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"text/template"
+	"time"
+
+	"taskio/internal/store"
+)
+
+// roomWaitMax is the longest a read waits for something new. Under the minute a proxy gives an
+// idle connection, and long enough that an agent asking in a loop asks a couple of times a
+// minute while nothing is said.
+const roomWaitMax = 30 * time.Second
+
+// roomReadMax is the most messages one read returns. A reader that wants more asks again from
+// the last one it was given.
+const roomReadMax = 200
+
+type roomBody struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	CreatedAt int64  `json:"created_at"`
+	ClosedAt  *int64 `json:"closed_at"`
+	LastAt    *int64 `json:"last_at"`
+}
+
+func renderRoom(r *store.Room) roomBody {
+	b := roomBody{ID: r.ID, Title: r.Title, Status: "active", CreatedAt: r.CreatedAt.Unix()}
+	if r.ClosedAt != nil {
+		b.Status = "closed"
+		at := r.ClosedAt.Unix()
+		b.ClosedAt = &at
+	}
+	if r.LastAt != nil {
+		at := r.LastAt.Unix()
+		b.LastAt = &at
+	}
+	return b
+}
+
+type roomMessageBody struct {
+	ID     int64  `json:"id"`
+	Author string `json:"author"`
+	// Agent is whether an invited agent said it, rather than the account.
+	Agent     bool   `json:"agent"`
+	Body      string `json:"body"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func renderRoomMessage(m *store.RoomMessage) roomMessageBody {
+	return roomMessageBody{
+		ID:        m.ID,
+		Author:    m.Author,
+		Agent:     m.TokenID != "",
+		Body:      m.Body,
+		CreatedAt: m.CreatedAt.Unix(),
+	}
+}
+
+// roomFail says a closed room is closed, rather than that a project was deleted, which is what a
+// bare Gone would say.
+func (s *Server) roomFail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrGone) {
+		refuse(w, http.StatusGone, CodeRoomClosed, sentence(err, "That room is closed."))
+		return
+	}
+	s.fail(w, r, err)
+}
+
+func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.Rooms(r.Context(), principalOf(r).ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]roomBody, 0, len(list))
+	for _, room := range list {
+		out = append(out, renderRoom(room))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rooms": out})
+}
+
+type roomRequest struct {
+	Title *string `json:"title"`
+	// Status is "active" or "closed".
+	Status *string `json:"status"`
+}
+
+func (s *Server) createRoom(w http.ResponseWriter, r *http.Request) {
+	var req roomRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	title := ""
+	if req.Title != nil {
+		title = *req.Title
+	}
+	room, err := s.store.CreateRoom(r.Context(), principalOf(r).ID, title)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, renderRoom(room))
+}
+
+// getRoom is a room as its reader sees it: the account any of its own, an agent its own.
+func (s *Server) getRoom(w http.ResponseWriter, r *http.Request) {
+	room, err := s.store.Room(r.Context(), principalOf(r).ID, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, renderRoom(room))
+}
+
+func (s *Server) patchRoom(w http.ResponseWriter, r *http.Request) {
+	var req roomRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	change := store.RoomChange{Title: req.Title}
+	if req.Status != nil {
+		switch *req.Status {
+		case "active":
+			closed := false
+			change.Closed = &closed
+		case "closed":
+			closed := true
+			change.Closed = &closed
+		default:
+			refuse(w, http.StatusBadRequest, CodeInvalid, `A room's status is "active" or "closed".`)
+			return
+		}
+	}
+	room, err := s.store.UpdateRoom(r.Context(), principalOf(r).ID, r.PathValue("id"), change)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, renderRoom(room))
+}
+
+func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.DeleteRoom(r.Context(), principalOf(r).ID, r.PathValue("id")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+/*
+listRoomMessages is what was said after ?after=, oldest first.
+
+With ?wait= it waits, up to that many seconds and never more than thirty, for something to be
+said when there is nothing yet: an agent reads a room with a loop of plain requests, each one
+answered the moment there is something to answer it with. Plain HTTP rather than a socket,
+because an agent works in one-off commands, where curl is everywhere and a socket client is not.
+*/
+func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	after, err := strconv.ParseInt(q.Get("after"), 10, 64)
+	if q.Get("after") != "" && (err != nil || after < 0) {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "after is a message's id, a whole number.")
+		return
+	}
+	var wait time.Duration
+	if v := q.Get("wait"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			refuse(w, http.StatusBadRequest, CodeInvalid, "wait is a number of seconds.")
+			return
+		}
+		wait = min(time.Duration(n)*time.Second, roomWaitMax)
+	}
+	principal := principalOf(r).ID
+	room := r.PathValue("id")
+
+	// Watched before the first read, so something said between that read and the wait is not
+	// missed.
+	var changes <-chan struct{}
+	if wait > 0 {
+		ch, stop := s.store.Watch(principal)
+		defer stop()
+		changes = ch
+	}
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		list, err := s.store.RoomMessages(r.Context(), principal, room, after, roomReadMax)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if len(list) > 0 || wait == 0 {
+			out := make([]roomMessageBody, 0, len(list))
+			for _, m := range list {
+				out = append(out, renderRoomMessage(m))
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"messages": out})
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-deadline.C:
+			wait = 0
+		case <-changes:
+		}
+		// Let in half a minute ago is not let in now: revoking is a change, so it wakes this,
+		// and what is said after it is not this agent's to hear.
+		if tok := tokenOf(r); tok != nil {
+			live, err := s.store.TokenLive(r.Context(), principal, tok.ID)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if !live {
+				refuse(w, http.StatusUnauthorized, CodeUnauthenticated, "That token is not one this accepts.")
+				return
+			}
+		}
+	}
+}
+
+type roomMessageRequest struct {
+	Body string `json:"body"`
+}
+
+// postRoomMessage says something in a room, as the account or as the agent whose invitation's
+// token it came with, under the name it was invited by.
+func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
+	var req roomMessageRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	author, tokenID := principalOf(r).Username, ""
+	if tok := tokenOf(r); tok != nil {
+		author, tokenID = tok.Label, tok.ID
+	}
+	m, err := s.store.PostRoomMessage(r.Context(), principalOf(r).ID, r.PathValue("id"),
+		author, tokenID, req.Body)
+	if err != nil {
+		s.roomFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, renderRoomMessage(m))
+}
+
+type roomInviteRequest struct {
+	// Name is what the agent is called in the room.
+	Name string `json:"name"`
+}
+
+// inviteToRoom makes a link that lets an agent into one room, as agent access does for a
+// project: five minutes to open it, half an hour of token, extended the same way.
+func (s *Server) inviteToRoom(w http.ResponseWriter, r *http.Request) {
+	var req roomInviteRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	code, invite, err := s.store.CreateRoomInvite(r.Context(), principalOf(r).ID, r.PathValue("id"), req.Name)
+	if err != nil {
+		s.roomFail(w, r, err)
+		return
+	}
+	s.log.Info("room invite issued", "principal", principalOf(r).ID, "token", invite.TokenID,
+		"room", invite.Room.ID)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"url":              s.cfg.Link("/access/" + code),
+		"token":            invite.TokenID,
+		"expires_at":       invite.LinkExpiresAt.Unix(),
+		"token_expires_at": invite.TokenExpiresAt.Unix(),
+	})
+}
+
+//go:embed room.md.tmpl
+var roomText string
+
+var roomTemplate = template.Must(template.New("room").Parse(roomText))
+
+type roomPage struct {
+	Base, Username, Token, TokenID string
+	LinkExpires, TokenExpires      string
+	RoomID, Title, Name            string
+}
+
+// roomMarkdown is the page a room's invitation opens.
+func roomMarkdown(base string, inv *store.RoomInvite) string {
+	at := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+	page := roomPage{
+		Base:         base,
+		Username:     inv.Principal.Username,
+		Token:        inv.Token,
+		TokenID:      inv.TokenID,
+		LinkExpires:  at(inv.LinkExpiresAt),
+		TokenExpires: at(inv.TokenExpiresAt),
+		RoomID:       inv.Room.ID,
+		Title:        inv.Room.Title,
+		Name:         inv.Name,
+	}
+	var b strings.Builder
+	if err := roomTemplate.Execute(&b, page); err != nil {
+		return "This page could not be drawn: " + err.Error() + "\n"
+	}
+	return b.String()
+}

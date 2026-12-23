@@ -149,7 +149,21 @@ func (s *Server) requireSession(next http.HandlerFunc) http.Handler {
 // A request carrying Authorization is a token request and the cookie is ignored entirely — one
 // identity per request, decided by one rule, before any handler runs. Without that, a
 // cross-site post from a page somebody is signed in to could be reclassified by a stray header.
+//
+// A room's token is refused here: it lists no projects, which for any other token is every one
+// of them, and it reaches its room and nothing else. See requireRoom.
 func (s *Server) requireAuth(next http.HandlerFunc) http.Handler {
+	return s.authed(next, false)
+}
+
+// requireRoom admits a session, or the token of an invitation to the room the path names. Only a
+// room's own token: one for tasks reaches no room, and one for another room reaches this one no
+// more than a stranger does.
+func (s *Server) requireRoom(next http.HandlerFunc) http.Handler {
+	return s.authed(next, true)
+}
+
+func (s *Server) authed(next http.HandlerFunc, room bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		presented := bearer(r)
 		if presented == "" && r.Header.Get("Authorization") == "" {
@@ -184,6 +198,19 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.Handler {
 		if err != nil || p.DisabledAt != nil {
 			s.refused(r, "token refused", "reason", "account disabled")
 			refuse(w, http.StatusUnauthorized, CodeUnauthenticated, "That token is not one this accepts.")
+			return
+		}
+		switch {
+		case !room && tok.RoomID != "":
+			refuse(w, http.StatusForbidden, CodeForbidden, "That token is a room's, and reaches the room and nothing else.")
+			return
+		case room && tok.RoomID == "":
+			refuse(w, http.StatusForbidden, CodeForbidden, "That token reaches no room. A room gives an agent its own when it is invited.")
+			return
+		case room && tok.RoomID != r.PathValue("id"):
+			// Said as if there were no such room: what other rooms there are is not this
+			// token's to learn.
+			refuse(w, http.StatusNotFound, CodeNotFound, "There is no such room.")
 			return
 		}
 		reach, err := tok.Reach()

@@ -84,7 +84,7 @@ func (s *Store) CreateAccess(ctx context.Context, principalID, projectID, groupI
 		label = string(r[:len(r)-1])
 	}
 	tok, value, err := s.mintToken(ctx, principalID, label,
-		[]TokenProject{{ProjectID: projectID}}, &expires, 0, true)
+		[]TokenProject{{ProjectID: projectID}}, &expires, 0, true, "")
 	if err != nil {
 		return "", nil, err
 	}
@@ -212,6 +212,10 @@ func (s *Store) SweepAccess(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	invites, err := s.writer.ExecContext(ctx, `DELETE FROM room_invites WHERE expires_at <= ?`, now)
+	if err != nil {
+		return 0, err
+	}
 	tokens, err := s.writer.ExecContext(ctx,
 		`DELETE FROM tokens WHERE temporary = 1 AND expires_at <= ?`,
 		unix(s.Now().Add(-AccessGrace)))
@@ -220,11 +224,12 @@ func (s *Store) SweepAccess(ctx context.Context) (int64, error) {
 	}
 	a, _ := links.RowsAffected()
 	b, _ := tokens.RowsAffected()
+	c, _ := invites.RowsAffected()
 	if b > 0 {
 		// Whoever has the token list open sees them go; nobody is sent a backup for it.
 		s.notify("")
 	}
-	return a + b, nil
+	return a + b + c, nil
 }
 
 // ExtendAccess gives an access token another AccessTokenTTL: from when it would have stopped, or

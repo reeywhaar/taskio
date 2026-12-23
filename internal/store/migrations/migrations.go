@@ -43,6 +43,7 @@ var all = []Migration{
 	taskSnoozed,
 	accessLinks,
 	sessionIP,
+	rooms,
 }
 
 // exec runs a statement block as one migration.

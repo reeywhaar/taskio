@@ -33,6 +33,7 @@ import { useHeldOrder, type Moved } from "@app/islands/app/held";
 import { BulkBar, selectAll } from "@app/islands/app/BulkBar";
 import { Elsewhere } from "@app/islands/app/Elsewhere";
 import { Access, Settings } from "@app/islands/app/Settings";
+import { Rooms } from "@app/islands/app/Rooms";
 import {
   printAnd,
   scrollToOffset,
@@ -73,6 +74,13 @@ export function App() {
     return (
       <Shell location={location} onGo={go}>
         <Access />
+      </Shell>
+    );
+  }
+  if (location.route.name === "rooms" || location.route.name === "room") {
+    return (
+      <Shell location={location} onGo={go}>
+        <Rooms location={location} onGo={go} />
       </Shell>
     );
   }

@@ -55,7 +55,18 @@ func (s *Server) accessPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 
-	access, err := s.store.OpenAccess(r.Context(), r.PathValue("code"))
+	code := r.PathValue("code")
+	access, err := s.store.OpenAccess(r.Context(), code)
+	if errors.Is(err, store.ErrNotFound) {
+		// A room's invitation is a link of the same kind, under the same address.
+		if invite, ierr := s.store.OpenRoomInvite(r.Context(), code); ierr == nil {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Write([]byte(roomMarkdown(s.cfg.PublicURL.String(), invite)))
+			return
+		} else if !errors.Is(ierr, store.ErrNotFound) {
+			err = ierr
+		}
+	}
 	if err != nil {
 		s.refusedLink(r, err)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

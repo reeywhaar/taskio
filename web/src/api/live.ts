@@ -22,6 +22,8 @@ export function useLive() {
     const refresh = () => {
       client.invalidateQueries({ queryKey: qk.tasks });
       client.invalidateQueries({ queryKey: qk.tags });
+      // What was said in a room, and by an agent as much as anybody, arrives this way too.
+      client.invalidateQueries({ queryKey: qk.rooms });
     };
 
     source.addEventListener("changed", refresh);

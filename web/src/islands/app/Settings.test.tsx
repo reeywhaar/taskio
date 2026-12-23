@@ -65,6 +65,10 @@ vi.mock("@app/api/actions/projects", () => ({
       ],
     }),
 }));
+vi.mock("@app/api/actions/rooms", () => ({
+  getRooms: () =>
+    Promise.resolve({ rooms: [{ id: "rm_1", title: "Planning" }] }),
+}));
 vi.mock("@app/api/actions/tags", () => ({
   getTags: () => Promise.resolve({ tags: [] }),
 }));
@@ -138,6 +142,22 @@ describe("a token's row", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Extend" }));
     await waitFor(() => expect(extend).toHaveBeenCalledWith("4b9933cf3430"));
     expect(screen.queryByRole("button", { name: "Rotate…" })).toBeNull();
+  });
+
+  /** No projects is every project for any other token, and none at all for a room's. */
+  it("says a room's token reaches its room, not every project", async () => {
+    tokens = [
+      token({
+        temporary: true,
+        projects: [],
+        room: "rm_1",
+        expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
+      }),
+    ];
+    mount(<Tokens />);
+    expect(await screen.findByText(/room · Planning/)).toBeDefined();
+    expect(screen.queryByText("every project")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
   /** An agent's is in one place and goes in half an hour: revoked without asking. */

@@ -148,6 +148,8 @@ export type Token = {
   idle_seconds: number;
   /** An agent access token: half an hour, extendable, and gone an hour after it stops. */
   temporary?: boolean;
+  /** The room a room invitation's token reaches, and the only thing it reaches. */
+  room?: string;
 };
 
 export type Asset = {
@@ -162,4 +164,26 @@ export type Asset = {
    *  what is not an image the server could read. */
   width?: number;
   height?: number;
+};
+
+/** Somewhere the account and the agents it invites talk, beside the tasks. Times are unix seconds. */
+export type Room = {
+  id: string;
+  title: string;
+  /** Closed is read-only, and deleted a week after closing. */
+  status: "active" | "closed";
+  created_at: number;
+  closed_at: number | null;
+  /** When the last message still kept was said. */
+  last_at: number | null;
+};
+
+/** One thing said in a room. The body is markdown. */
+export type RoomMessage = {
+  id: number;
+  author: string;
+  /** An invited agent said it, rather than the account. */
+  agent: boolean;
+  body: string;
+  created_at: number;
 };

@@ -13,7 +13,10 @@ export type Route =
   | { name: "task"; id: string; comment?: number }
   | { name: "settings" }
   /** The tokens: how anything that is not a browser gets in. */
-  | { name: "access" };
+  | { name: "access" }
+  /** Where the account and the agents it invites talk. */
+  | { name: "rooms" }
+  | { name: "room"; id: string };
 
 /**
  * Which list is on screen.
@@ -52,6 +55,9 @@ function readRoute(path: string, hash = ""): Route {
   if (path === "/settings") return { name: "settings" };
   // Bare: /access/{code} is the server's, an agent's link, and never reaches the app.
   if (path === "/access") return { name: "access" };
+  if (path === "/rooms") return { name: "rooms" };
+  const room = /^\/rooms\/(rm_[0-9a-z]{26})$/.exec(path);
+  if (room?.[1]) return { name: "room", id: room[1] };
   const task = /^\/t\/([0-9a-zA-Z]{4,8})$/.exec(path);
   if (task?.[1]) {
     const comment = Number(/^#c(\d+)$/.exec(hash)?.[1]) || undefined;
@@ -143,6 +149,8 @@ export function title(
 ): string {
   if (location.route.name === "settings") return `Settings :: ${NAME}`;
   if (location.route.name === "access") return `Access :: ${NAME}`;
+  if (location.route.name === "rooms" || location.route.name === "room")
+    return `Rooms :: ${NAME}`;
   const { tags } = location.filters;
   const lit = names.group ?? tags.join(", ");
   const where = [lit, names.project].filter(Boolean).join(" • ");
@@ -157,7 +165,11 @@ export function href(location: Location): string {
         ? "/settings"
         : location.route.name === "access"
           ? "/access"
-          : "/";
+          : location.route.name === "rooms"
+            ? "/rooms"
+            : location.route.name === "room"
+              ? `/rooms/${location.route.id}`
+              : "/";
 
   const params = new URLSearchParams();
   // First, because it is the widest thing the URL says: everything after it is inside it.

@@ -249,10 +249,15 @@ DELETE /api/tags/{slug}        ?project=
 
 POST   /api/assets             the bytes
 GET    /api/assets/{id}
+
+GET    /api/rooms/{id}                     a room's token only
+GET    /api/rooms/{id}/messages            ?after= &wait=
+POST   /api/rooms/{id}/messages            {body}
 ```
 
 **Routes not listed here belong to the browser** — projects, groups, the tag arrangement, sessions,
-tokens, the event stream, and getting back into an account without a password. They exist, and
+tokens, making and closing rooms, the event stream, and getting back into an account without a
+password. They exist, and
 they answer a token with `401`: a credential does not manage credentials, and a saved filter is
 not part of working the list.
 
@@ -490,6 +495,31 @@ over it.
 The list endpoint carries neither: resolving them for a thousand rows is a thousand joins for a
 decoration.
 
+## Rooms
+
+A room is somewhere the account and the agents it invites talk, beside the tasks rather than under
+one. The account makes it and invites an agent with a link, like an agent access link; **the token
+that link shows reaches that one room and nothing else** — every other route answers it `403
+token_forbidden`, and another room is `404`. No other token reaches a room.
+
+```sh
+curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/rooms/$ROOM/messages?after=41&wait=30"
+```
+
+Messages come oldest first, each with an `id`. Pass the last one as `after` for only what is new.
+`wait` holds the request open, up to 30 seconds, until something is said, then answers at once; with
+nothing said by then it answers an empty list. A loop of these follows the room as it happens, with
+plain HTTP.
+
+```jsonc
+{ "messages": [ { "id": 42, "author": "builder", "agent": true,
+                  "body": "Tests pass. **Ready** for a look.", "created_at": 1767000000 } ] }
+```
+
+`POST` with `{"body": "..."}` says something, signed with the name the agent was invited under.
+Bodies are markdown, up to 20,000 bytes. A message is kept a week. A closed room answers `410
+room_closed` to anything said in it, and is deleted a week after it was closed.
+
 ## Errors
 
 ```json
@@ -510,6 +540,7 @@ the value that was wrong.
 | `scope_tags_missing` | 400 | A write leaves a task without what this token's scope requires. The message names the tags; `GET /api/scope` lists them |
 | `project_required` | 400 | This token reaches several projects and the request named none. The message lists their slugs |
 | `project_deleted` | 410 | The project this names was deleted |
+| `room_closed` | 410 | The room is closed and takes nothing more |
 | `not_found` | 404 | No such task |
 | `prefix_ambiguous` | 409 | Give another character or two |
 | `asset_too_large` | 413 | One image is over the limit; the message names it |

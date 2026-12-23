@@ -67,6 +67,10 @@ type Token struct {
 	// Temporary is an access link's: a half-hour token whose making, changing and going are not
 	// changes a backup is sent for.
 	Temporary bool
+	// RoomID is the room a room invitation's token reaches, and the only thing it reaches: it
+	// lists no projects, which for any other token would be every one of them, so the task
+	// routes refuse it outright.
+	RoomID string
 }
 
 // Idle reports whether this token has gone too long unused. Counted from the last use, or from
@@ -185,7 +189,7 @@ func writeRows(ctx context.Context, tx *sql.Tx, tokenID string, rows []TokenProj
 
 // CreateToken mints one and returns it with the secret, readable exactly once.
 func (s *Store) CreateToken(ctx context.Context, principalID, label string, projects []TokenProject, expires *time.Time, idle time.Duration) (*Token, string, error) {
-	tok, value, err := s.mintToken(ctx, principalID, label, projects, expires, idle, false)
+	tok, value, err := s.mintToken(ctx, principalID, label, projects, expires, idle, false, "")
 	if err != nil {
 		return nil, "", err
 	}
@@ -196,7 +200,7 @@ func (s *Store) CreateToken(ctx context.Context, principalID, label string, proj
 // mintToken writes a token without saying the account's content changed, which is the caller's
 // to say. A temporary one is an access link's: swept once it lapses, and never a reason to send
 // a backup.
-func (s *Store) mintToken(ctx context.Context, principalID, label string, projects []TokenProject, expires *time.Time, idle time.Duration, temporary bool) (*Token, string, error) {
+func (s *Store) mintToken(ctx context.Context, principalID, label string, projects []TokenProject, expires *time.Time, idle time.Duration, temporary bool, roomID string) (*Token, string, error) {
 	label, err := cleanLabel(label)
 	if err != nil {
 		return nil, "", err
@@ -222,6 +226,8 @@ func (s *Store) mintToken(ctx context.Context, principalID, label string, projec
 		CreatedAt:   s.Now(),
 		ExpiresAt:   expires,
 		IdleTTL:     idle,
+		Temporary:   temporary,
+		RoomID:      roomID,
 	}
 	if idle < 0 {
 		return nil, "", Invalid("That is not a length of time.")
@@ -230,16 +236,20 @@ func (s *Store) mintToken(ctx context.Context, principalID, label string, projec
 	if expires != nil {
 		exp = unix(*expires)
 	}
+	var room any
+	if roomID != "" {
+		room = roomID
+	}
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", err
 	}
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO tokens (id, principal_id, label, secret_hash, hint, created_at, expires_at, idle_ttl, temporary)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO tokens (id, principal_id, label, secret_hash, hint, created_at, expires_at, idle_ttl, temporary, room_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		tok.ID, principalID, label, tokenKey(value), tok.Hint, unix(tok.CreatedAt), exp,
-		int64(idle/time.Second), temporary)
+		int64(idle/time.Second), temporary, room)
 	if err != nil {
 		return nil, "", fmt.Errorf("create token: %w", err)
 	}
@@ -260,7 +270,7 @@ func (s *Store) mintToken(ctx context.Context, principalID, label string, projec
 func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, label, hint, created_at, expires_at, last_used_at, revoked_at,
-		        last_ip, last_agent, idle_ttl, rotated_at, temporary
+		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, '')
 		   FROM tokens
 		  WHERE principal_id = ?
 		    AND NOT (temporary = 1 AND (revoked_at IS NOT NULL OR expires_at <= ?))
@@ -276,7 +286,7 @@ func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error
 		var created, idle int64
 		var expires, used, revoked, rotated sql.NullInt64
 		if err := rows.Scan(&tok.ID, &tok.Label, &tok.Hint, &created,
-			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary); err != nil {
+			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary, &tok.RoomID); err != nil {
 			return nil, err
 		}
 		tok.IdleTTL = time.Duration(idle) * time.Second
@@ -373,6 +383,11 @@ func (s *Store) UpdateToken(ctx context.Context, principalID, id string, change 
 		}
 	}
 	rowsChanged := false
+	if change.Projects != nil && tok.RoomID != "" {
+		// A room's token reaches its room. Given projects it would reach those as well, and given
+		// none it would read, to anything that did not check, as every project there is.
+		return nil, Invalid("A room's token reaches its room and nothing else.")
+	}
 	if change.Projects != nil {
 		rows, err := s.cleanRows(ctx, principalID, *change.Projects)
 		if err != nil {
@@ -448,6 +463,19 @@ func (s *Store) tokenChanged(principalID string, temporary bool) {
 	s.changed(principalID)
 }
 
+// TokenLive reports whether a token still works, for a request that was let in with it and has
+// been waiting since: revoked, lapsed or deleted meanwhile, it has nothing more to be told.
+func (s *Store) TokenLive(ctx context.Context, principalID, id string) (bool, error) {
+	tok, err := s.token(ctx, principalID, id)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return tok.Live(s.Now()), nil
+}
+
 // token reads one of an account's tokens, revoked or not.
 func (s *Store) token(ctx context.Context, principalID, id string) (*Token, error) {
 	tok := &Token{PrincipalID: principalID, ID: id}
@@ -455,10 +483,10 @@ func (s *Store) token(ctx context.Context, principalID, id string) (*Token, erro
 	var expires, used, revoked, rotated sql.NullInt64
 	err := s.reader.QueryRowContext(ctx,
 		`SELECT label, hint, created_at, expires_at, last_used_at, revoked_at,
-		        last_ip, last_agent, idle_ttl, rotated_at, temporary
+		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, '')
 		   FROM tokens WHERE principal_id = ? AND id = ?`, principalID, id).
 		Scan(&tok.Label, &tok.Hint, &created, &expires, &used, &revoked,
-			&tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary)
+			&tok.LastIP, &tok.LastAgent, &idle, &rotated, &tok.Temporary, &tok.RoomID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, NotFound("There is no such token.")
 	}
@@ -730,10 +758,11 @@ func (s *Store) tokenByKey(ctx context.Context, key []byte, now time.Time) (*Tok
 	var idle int64
 	err := s.reader.QueryRowContext(ctx,
 		`SELECT id, principal_id, label, hint, created_at, expires_at, last_used_at, revoked_at,
-		        last_ip, last_agent, idle_ttl, rotated_at
+		        last_ip, last_agent, idle_ttl, rotated_at, temporary, COALESCE(room_id, '')
 		   FROM tokens WHERE secret_hash = ?`, key).
 		Scan(&tok.ID, &tok.PrincipalID, &tok.Label, &tok.Hint, &created,
-			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated)
+			&expires, &used, &revoked, &tok.LastIP, &tok.LastAgent, &idle, &rotated,
+			&tok.Temporary, &tok.RoomID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

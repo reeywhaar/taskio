@@ -18,6 +18,10 @@ export const qk = {
   groupTodo: (project: string) => ["tasks", "groups", project] as const,
   sessions: ["sessions"] as const,
   tokens: ["tokens"] as const,
+  /** Every room and what was said in each, for invalidating on a live change. */
+  rooms: ["rooms"] as const,
+  roomList: ["rooms", "list"] as const,
+  roomMessages: (id: string) => ["rooms", "messages", id] as const,
   account: ["account"] as const,
   admin: ["admin"] as const,
   adminRelay: ["admin", "relay"] as const,

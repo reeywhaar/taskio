@@ -62,6 +62,7 @@ func Once(ctx context.Context, st *store.Store, log *slog.Logger) {
 	run(ctx, log, "recovery attempts", st.SweepRecovery)
 	run(ctx, log, "recovery links", st.SweepRecoveryLinks)
 	run(ctx, log, "agent access", st.SweepAccess)
+	run(ctx, log, "rooms", st.SweepRooms)
 	run(ctx, log, "done tasks", st.SweepDoneTasks)
 	run(ctx, log, "orphaned assets", st.SweepOrphanAssets)
 }

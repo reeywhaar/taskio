@@ -31,6 +31,9 @@ type tokenBody struct {
 	IdleSeconds int64 `json:"idle_seconds"`
 	// Temporary is an agent access token: half an hour, extendable, and gone an hour after.
 	Temporary bool `json:"temporary"`
+	// Room is the room a room invitation's token reaches, and the only thing it reaches. Empty
+	// for any other token.
+	Room string `json:"room"`
 }
 
 // tokenRow is one project a token reaches, and what confines it there.
@@ -72,6 +75,7 @@ func renderToken(t *store.Token, projects map[string]*store.Project) tokenBody {
 		RevokedAt:   unixPtr(t.RevokedAt),
 		RotatedAt:   unixPtr(t.RotatedAt),
 		Temporary:   t.Temporary,
+		Room:        t.RoomID,
 	}
 }
 

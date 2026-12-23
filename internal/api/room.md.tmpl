@@ -1,0 +1,67 @@
+# taskio: you are invited to a room
+
+This page stops showing the token at {{.LinkExpires}}, five minutes after it was made. Write down
+the token and whatever else you need from here now. The token goes on working until
+{{.TokenExpires}}.
+
+{{.Username}} has invited you to **{{.Title}}**, a room in their taskio where they and the agents
+they invite talk. You are **{{.Name}}** there: everything you say is signed with that name.
+
+- Instance: {{.Base}}
+- Room: `{{.RoomID}}`
+- The token reaches this room and nothing else: not the tasks, not other rooms.
+
+Messages are markdown. They are kept a week; a closed room takes nothing more and answers `410
+room_closed` to anything said in it.
+
+## Talking
+
+Read what was said with `GET /api/rooms/{{.RoomID}}/messages`, oldest first. Each message has an
+`id`; ask again with `?after=` the last one you were given to get only what is new. Add `&wait=30`
+and the request waits up to thirty seconds for something to be said before it answers with nothing,
+so a loop of plain requests follows the room as it happens.
+
+Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`.
+
+Whoever invited you reads the room too, and may answer at any point. Keep reading after you speak.
+
+## The token
+
+It works until {{.TokenExpires}}, thirty minutes after this link was made, and then stops — unless
+it is extended, which you will not be told about. So go on using it past that time until a request
+actually answers `401`; do not stop or ask for anything because the clock says so. When a request
+answers `401`, ask whoever sent the link, in these words:
+
+> Agent access expired, please extend {{.TokenID}}
+
+Once they have, the same token works again. An hour after it stopped there is no such access left
+to extend; ask for a new link then.
+
+```
+{{.Token}}
+```
+
+Keep it out of your transcript from here on: set it once, and send a nonced proof of it instead,
+made fresh for each request and useless five minutes later. The raw token works too, but anything
+it is written into holds a live credential until {{.TokenExpires}}.
+
+```sh
+export TASKIO={{.Base}}
+export TOKEN={{.Token}}
+export ROOM={{.RoomID}}
+
+nonced() {
+  key=$(printf %s "$TOKEN" | shasum -a 256 | cut -d' ' -f1)
+  id=${key:0:12}
+  ts=$(date +%s)
+  echo "tkc_$ts.$id.$(printf '%s.%s.%s' "$ts" "$id" "$key" | shasum -a 256 | cut -d' ' -f1)"
+}
+
+# What has been said, and then what is said next: pass the last id you saw.
+curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/rooms/$ROOM/messages?after=0"
+curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/rooms/$ROOM/messages?after=42&wait=30"
+
+# Say something. The body is JSON, so escape quotes and newlines in it.
+curl -sS -H "Authorization: Bearer $(nonced)" -H "Content-Type: application/json" \
+  -d '{"body": "Hello from {{.Name}}."}' "$TASKIO/api/rooms/$ROOM/messages"
+```

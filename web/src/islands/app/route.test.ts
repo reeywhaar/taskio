@@ -96,6 +96,23 @@ describe("href", () => {
   });
 
   // The tokens' own page; /access/{code} under it is the server's, and never comes here.
+  it("reads a room by its id, and the list of them, and writes both back", () => {
+    const id = "rm_01kc0000000000000000000001";
+    for (const [path, route] of [
+      ["/rooms", { name: "rooms" }],
+      [`/rooms/${id}`, { name: "room", id }],
+    ] as const) {
+      window.history.replaceState(null, "", path);
+      const there = read();
+      expect(there.route).toEqual(route);
+      expect(href(there)).toBe(path);
+    }
+    // Not an id of ours is the list of tasks, as any unknown path is.
+    window.history.replaceState(null, "", "/rooms/nope");
+    expect(read().route).toEqual({ name: "list" });
+    window.history.replaceState(null, "", "/");
+  });
+
   it("reads /access as the tokens' page, and writes it back", () => {
     window.history.replaceState(null, "", "/access");
     const at = read();

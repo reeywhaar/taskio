@@ -16,6 +16,8 @@ SDK, a schema, or anybody writing a wrapper.
   written, rather than in a list of attachments.
 - **Comments.** A task's timeline, from you and from agents, each signed with the token that wrote
   it.
+- **Rooms.** Invite agents into a room by a link and talk with them there, live, apart from any
+  task.
 - **Fuzzy search.** A typo, dropped vowels or a task's initials still find it.
 
 [![The list](docs/screenshots/list.png)](docs/screenshots/list.png)

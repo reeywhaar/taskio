@@ -27,6 +27,7 @@ const (
 	CodeRelayFailed          = "relay_failed"
 	CodeRateLimited          = "rate_limited"
 	CodeBusy                 = "busy"
+	CodeRoomClosed           = "room_closed"
 	CodeInternal             = "internal"
 )
 
