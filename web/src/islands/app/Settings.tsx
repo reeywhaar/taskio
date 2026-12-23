@@ -38,6 +38,7 @@ import { TokenDialog } from "@app/islands/app/TokenDialog";
 import { useConfirm } from "@app/components/Confirm";
 import { TokenEditDialog } from "@app/islands/app/TokenEditDialog";
 import { lengthName } from "@app/islands/app/TokenFields";
+import { keepDraftsOf } from "@app/roomDrafts";
 
 /**
  * One route with panels inside it rather than four routes side by side: they are all this
@@ -687,8 +688,11 @@ function Sessions() {
       const wasCurrent = sessions.data?.sessions.find(
         (s) => s.id === id,
       )?.current;
-      if (wasCurrent) window.location.assign("/");
-      else client.invalidateQueries({ queryKey: qk.sessions });
+      if (wasCurrent) {
+        // Whoever has this browser next is somebody else.
+        keepDraftsOf([]);
+        window.location.assign("/");
+      } else client.invalidateQueries({ queryKey: qk.sessions });
     },
   });
 

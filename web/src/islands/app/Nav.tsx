@@ -25,6 +25,7 @@ import {
 } from "@app/islands/app/ProjectDialog";
 import { markURI } from "@app/mark";
 import { href, title, type Location } from "@app/islands/app/route";
+import { keepDraftsOf } from "@app/roomDrafts";
 
 /**
  * The nav rail is the only thing always in the same place: the projects, the open one's groups,
@@ -146,6 +147,9 @@ export function Nav({
   // What agents have said in the rooms since each was last read.
   const rooms = useQuery({ queryKey: qk.roomList, queryFn: getRooms });
   const unread = (rooms.data?.rooms ?? []).reduce((n, r) => n + r.unread, 0);
+  useEffect(() => {
+    if (rooms.data) keepDraftsOf(rooms.data.rooms.map((r) => r.id));
+  }, [rooms.data]);
   const inRoom = location.route.name === "room" ? location.route.id : undefined;
   const room = rooms.data?.rooms.find((r) => r.id === inRoom)?.title;
 

@@ -462,6 +462,11 @@ Messages are markdown, drawn as a comment is. The page follows the newest only f
 already at the end, so a message arriving does not take it from under whoever is reading further
 up.
 
+**What is typed and not sent waits in its room**, through leaving it and through a reload, one for
+each room. A room is a page and not a dialog that asks before it closes, and somebody answering an
+agent goes and looks at what it asked about. It is kept in the browser and not on the server: half a
+message is nobody else's to read. It goes when it is sent, with its room, and on signing out.
+
 **An answer names what it answers.** The arrow on a message puts `[[reply-to: @42]]` on the first
 line of the box, 42 being that message's number, which each one shows. It is drawn over the answer
 as who said it and how it starts, two lines tall whatever it is and with its picture as a thumbnail,

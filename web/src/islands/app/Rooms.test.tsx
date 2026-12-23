@@ -99,6 +99,7 @@ const pressSend = () =>
 
 describe("Rooms", () => {
   beforeEach(() => {
+    localStorage.clear();
     rooms = [room(PLANNING, "Planning"), room(DONE, "Done with", true)];
     tokens = [];
     messages = [
@@ -310,6 +311,60 @@ describe("Rooms", () => {
     expect(screen.queryByText(/No description/)).toBeNull();
     // The shortcode is drawn, and not shown as well.
     expect(screen.queryByText(/reply-to/)).toBeNull();
+  });
+
+  it("keeps what was typed for when the room is opened again", async () => {
+    vi.mocked(postRoomMessage).mockClear();
+    const open = async (id: string) => {
+      const { unmount } = mount(
+        <Rooms location={at({ name: "room", id })} onGo={vi.fn()} />,
+      );
+      const box = await screen.findByRole("textbox", { name: "Message" });
+      return { box: box as HTMLTextAreaElement, unmount };
+    };
+    rooms = [room(PLANNING, "Planning"), room(DONE, "Garden")];
+    const first = await open(PLANNING);
+    fireEvent.change(first.box, { target: { value: "Half a thought" } });
+    first.unmount();
+    // Each room its own.
+    const other = await open(DONE);
+    expect(other.box.value).toBe("");
+    other.unmount();
+
+    const again = await open(PLANNING);
+    expect(again.box.value).toBe("Half a thought");
+    // One that was not sent is still there, and one that was is not, though the room was left while
+    // it was on its way.
+    vi.mocked(postRoomMessage).mockRejectedValueOnce(new Error("No network"));
+    pressSend();
+    await screen.findByText("No network");
+    again.unmount();
+    const third = await open(PLANNING);
+    expect(third.box.value).toBe("Half a thought");
+    pressSend();
+    third.unmount();
+    await waitFor(() => expect(postRoomMessage).toHaveBeenCalledTimes(2));
+    expect((await open(PLANNING)).box.value).toBe("");
+  });
+
+  it("finishes a picture that lands after the room was left", async () => {
+    const shot = upload();
+    const view = () =>
+      mount(
+        <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+      );
+    const { unmount } = view();
+    paste(await screen.findByRole("textbox", { name: "Message" }), "hat.png");
+    unmount();
+    view();
+    const box = (await screen.findByRole("textbox", {
+      name: "Message",
+    })) as HTMLTextAreaElement;
+    expect(box.value).toContain("uploading-");
+    shot.land({ url: "/api/assets/a_hat", image: true });
+    await waitFor(() =>
+      expect(box.value).toBe("![hat.png](/api/assets/a_hat)"),
+    );
   });
 
   it("sends the answer pressed, and lights the last one sent", async () => {

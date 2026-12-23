@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { postRoomMessage } from "@app/api/actions/rooms";
@@ -6,7 +6,8 @@ import { qk } from "@app/api/keys";
 import { Button } from "@app/components/Button";
 import { Editor, sendKeys, type EditorHandle } from "@app/islands/app/Editor";
 import { readReply } from "@app/replyTo";
-import { whole } from "@app/uploads";
+import { keepDraft, readDraft } from "@app/roomDrafts";
+import { awaiting, whole } from "@app/uploads";
 
 /** What somebody says in a room: the editor a comment is written in, a few lines tall, with Send
  *  along its floor. */
@@ -21,8 +22,23 @@ export function Composer({
   onSent: () => void;
 }) {
   const client = useQueryClient();
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(() => readDraft(id));
+  useEffect(() => keepDraft(id, body), [id, body]);
+  // The box finishes the uploads started in it, and one started before this room was left was
+  // started in another.
+  useEffect(() => {
+    if (!awaiting(body)) return;
+    void whole(body).then((text) =>
+      setBody((now) => (now === body ? text : now)),
+    );
+  }, [body]);
   const send = useMutation({
+    // Not a draft from here on, or a room left while it was being sent would offer it again. Back if
+    // it was not sent, unless something else has been typed since.
+    onMutate: () => keepDraft(id, ""),
+    onError: (_, typed) => {
+      if (!readDraft(id)) keepDraft(id, typed);
+    },
     // A picture still on its way is waited for: what is said here is not edited after.
     mutationFn: async (typed: string) => {
       const text = await whole(typed);
