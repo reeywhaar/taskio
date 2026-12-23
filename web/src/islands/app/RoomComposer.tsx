@@ -48,6 +48,8 @@ export function Composer({
       return text;
     },
     onSuccess: (text, typed) => {
+      // A picture landing meanwhile changed the text, which kept it as a draft again.
+      if ([typed, text].includes(readDraft(id))) keepDraft(id, "");
       // Only what was sent: with a picture to wait for there is time to have typed more.
       setBody((now) => (now === typed || now === text ? "" : now));
       onSent();

@@ -347,6 +347,36 @@ describe("Rooms", () => {
     expect((await open(PLANNING)).box.value).toBe("");
   });
 
+  it("does not offer again what was sent with a picture on its way", async () => {
+    const shot = upload();
+    let sent!: () => void;
+    vi.mocked(postRoomMessage).mockClear();
+    vi.mocked(postRoomMessage).mockReturnValueOnce(
+      new Promise((resolve) => {
+        sent = () => resolve({} as RoomMessage);
+      }),
+    );
+    const view = async () => {
+      const { unmount } = mount(
+        <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+      );
+      const box = await screen.findByRole("textbox", { name: "Message" });
+      return { box: box as HTMLTextAreaElement, unmount };
+    };
+    const first = await view();
+    paste(first.box, "hat.png");
+    await waitFor(() => expect(first.box.value).toContain("uploading-"));
+    pressSend();
+    // It lands, the box takes its address, and the room is left before the message is answered.
+    shot.land({ url: "/api/assets/a_hat", image: true });
+    await waitFor(() => expect(postRoomMessage).toHaveBeenCalled());
+    await waitFor(() => expect(first.box.value).toContain("/api/assets/a_hat"));
+    first.unmount();
+    sent();
+    await waitFor(() => expect(localStorage.length).toBe(0));
+    expect((await view()).box.value).toBe("");
+  });
+
   it("finishes a picture that lands after the room was left", async () => {
     const shot = upload();
     const view = () =>
