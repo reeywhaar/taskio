@@ -58,22 +58,25 @@ const MARKER =
  * Nothing moves until the pill is let go: a captured pointer is released the moment its element
  * is moved in the DOM, and a cloud that rearranges under the finger does that on the first swap.
  */
-function Pill({
+export function Pill({
   slug,
+  name = slug,
   state,
-  carried,
-  mark,
+  carried = false,
+  mark = null,
   onToggle,
   onHold,
   onOver,
   onDrop,
 }: {
   slug: string;
+  /** What it says, for a pill that stands for something other than a tag. */
+  name?: string;
   state: TagState;
   /** The pill being carried, drawn as one that has left its place. */
-  carried: boolean;
+  carried?: boolean;
   /** Which side of this pill the carried one would land on, if either. */
-  mark: "before" | "after" | null;
+  mark?: "before" | "after" | null;
   onToggle: () => void;
   onHold?: () => void;
   onOver?: (slug: string | null) => void;
@@ -139,7 +142,7 @@ function Pill({
         mark === "after" ? "before:-right-1" : ""
       } raised ${TONE[state]}`}
     >
-      {slug}
+      {name}
     </button>
   );
 }

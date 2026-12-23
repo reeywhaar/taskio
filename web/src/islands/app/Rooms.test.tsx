@@ -150,8 +150,7 @@ const lit = () =>
 /** The number of the first message drawn. */
 const topmost = () =>
   document.querySelector<HTMLElement>("[data-message]")?.dataset.message;
-const tick = (name: string) =>
-  screen.findByRole<HTMLInputElement>("checkbox", { name });
+const pill = (name: string) => screen.findByRole("button", { name });
 const pressSend = () =>
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -818,24 +817,44 @@ describe("Rooms", () => {
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Access 1" }));
-    expect((await tick("Kitchen")).checked).toBe(true);
-    expect((await tick("Books")).checked).toBe(false);
-    expect((await tick("Main")).checked).toBe(false);
+    expect((await pill("Kitchen")).ariaPressed).toBe("true");
+    expect((await pill("Books")).ariaPressed).toBe("false");
+    expect(screen.getByText("Only the tasks in Kitchen.")).toBeTruthy();
 
-    // A whole project has its groups in it, and what was picked of them is there again without it.
-    fireEvent.click(await tick("Main"));
-    expect((await tick("Books")).checked).toBe(true);
-    expect((await tick("Books")).disabled).toBe(true);
-    fireEvent.click(await tick("Main"));
-    expect((await tick("Kitchen")).checked).toBe(true);
-    expect((await tick("Books")).checked).toBe(false);
+    // None picked is the whole of it, and it says which it is.
+    fireEvent.click(await pill("Kitchen"));
+    expect(screen.getByText("The whole project.")).toBeTruthy();
+    fireEvent.click(await pill("Kitchen"));
+    fireEvent.click(await pill("Books"));
+    expect(
+      screen.getByText("Only the tasks in Kitchen or Books."),
+    ).toBeTruthy();
 
-    fireEvent.click(await tick("Garden"));
+    fireEvent.click(await pill("+ Add project…"));
+    fireEvent.click(await pill("Garden"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(patchRoom).toHaveBeenCalledWith(PLANNING, {
-        access: [{ group: "g_1" }, { project: "garden" }],
+        access: [{ group: "g_1" }, { group: "g_2" }, { project: "garden" }],
       }),
+    );
+  });
+
+  it("takes away what a room's agents reach", async () => {
+    rooms[0]!.access = [{ project: "garden", name: "Garden", group: null }];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Access 1" }));
+    expect(await screen.findByText("The whole project.")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove this project" }),
+    );
+    // None at all is no tasks, where for a token it is every one of them.
+    expect(screen.getByText("No tasks.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(patchRoom).toHaveBeenCalledWith(PLANNING, { access: [] }),
     );
   });
 
@@ -846,10 +865,10 @@ describe("Rooms", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Invite agent" }),
     );
-    expect(screen.getByText(/No access to tasks/)).toBeTruthy();
+    expect(screen.getByText(/This room has no access to tasks/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(
-      await screen.findByRole("checkbox", { name: "Garden" }),
+      await screen.findByRole("button", { name: "+ Add project…" }),
     ).toBeTruthy();
   });
 });

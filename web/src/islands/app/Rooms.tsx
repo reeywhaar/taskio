@@ -663,8 +663,8 @@ function RoomView({
                     aria-haspopup="dialog"
                     title={
                       room.access.length
-                        ? `Access to tasks: ${reaches(room.access)}`
-                        : "No access to tasks"
+                        ? `This room has access to ${reaches(room.access)}`
+                        : "This room has no access to tasks"
                     }
                     onClick={() => setGiving(true)}
                   >
@@ -1455,12 +1455,12 @@ function InviteDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          {/* Before it is let in, which is when it matters what it will find: the page it opens says
-              the same. */}
+          {/* Before it is let in, which is when it matters what it will find. The room's and not this
+              agent's, and said so: everybody in it has the same. */}
           <p className="mt-3 text-sm text-muted">
             {room.access.length
-              ? `Access to tasks: ${reaches(room.access)}.`
-              : "No access to tasks."}{" "}
+              ? `This room has access to ${reaches(room.access)}.`
+              : "This room has no access to tasks."}{" "}
             <Button variant="link" className="underline" onClick={onAccess}>
               Change
             </Button>

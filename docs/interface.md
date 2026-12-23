@@ -420,17 +420,20 @@ to extend it. A room is made for one piece of work and closed or deleted when th
 room is what ends it, and there is no Extend on its row in Access, only Revoke. The other side of
 it is that a leaked one opens the room until then.
 
-**Which tasks its agents reach is set on the room**, under Access: whole projects, or groups in them,
-ticked in one list. It is asked once and holds for everybody in the room and whoever is invited later,
-where each agent took an access link of its own, extended by hand every half hour. A room begins with
-none, since many are only for talking, and the invitation says which it is before an agent is let in.
-The button counts them, as the menu on a phone counts the agents.
+**Which tasks its agents reach is set on the room**, under Access: whole projects, or groups in them. It
+is asked once and holds for everybody in the room and whoever is invited later, where each agent took an
+access link of its own, extended by hand every half hour. A room begins with none, since many are only
+for talking, and the invitation says which it is before an agent is let in. The button counts them, as
+the menu on a phone counts the agents.
+
+It is the list Agent access has, a card for each project, with groups on it for tags. As a list of ticks
+it was a second design for the same question. An empty one is the one difference, and says so: no tasks,
+where for a token it is every project.
 
 A group is kept as the group and not as its tags, so it is always the list the rail shows: given other
-tags, or moved to another project, the access goes with it, and deleted, it is gone. A whole project
-ticks its groups and holds them still, and what was ticked of them is there again when it is taken off.
-Agents already in the room are not told, and the dialog says so: they find out by asking, and are told
-sooner by a message.
+tags, or moved to another project, the access goes with it, and deleted, it is gone. Agents already in
+the room are not told of a change, and the dialog says so: they find out by asking, and are told sooner
+by a message.
 
 The token itself lists no projects, which for any other token means every one. So its own list is never
 what it is judged by: the room's is, an empty one is nothing rather than everything, and it cannot be

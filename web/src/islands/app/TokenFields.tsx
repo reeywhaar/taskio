@@ -9,7 +9,7 @@ import { MinusIcon } from "@app/components/icons/Icon";
 import { Field, Group } from "@app/components/Field";
 import { Select } from "@app/components/Select";
 import { TextField } from "@app/components/TextField";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   projectNamed,
   ProjectSelectDialog,
@@ -175,8 +175,8 @@ export function expiresAt(expires: string): number {
   return seconds > 0 ? Math.floor(Date.now() / 1000) + seconds : 0;
 }
 
-/** "a, b or c", for a sentence about the tags. */
-function list(tags: string[], word: "or" | "and"): string {
+/** "a, b or c", for a sentence about what is picked. */
+export function list(tags: string[], word: "or" | "and"): string {
   return tags.length < 2
     ? tags.join("")
     : `${tags.slice(0, -1).join(", ")} ${word} ${tags.at(-1)}`;
@@ -207,55 +207,86 @@ export function writtenRows(rows: ReachRow[]) {
 }
 
 /**
- * The projects a token reaches, a row each: the project, its tags, and a way to take the row
- * away. None at all is every project — a new token operates across the account until it is
- * given rows, and only then is it confined to the ones listed.
+ * The projects something reaches, a card each: the project, what narrows it there, and a way to take
+ * it away. One list for a token's and a room's, which ask the same thing and looked like two
+ * different questions while they were drawn apart. What narrows a card is the caller's: tags for a
+ * token, groups for a room.
  *
- * A row is added by choosing its project first, and the project is then written on the row
- * rather than offered as a field: changing which project a row is about is taking it away and
- * adding another, which says what is happening instead of quietly moving a scope's tags onto a
- * project they may not exist in.
+ * A card is added by choosing its project first, and the project is then written on it rather than
+ * offered as a field: changing which project a card is about is taking it away and adding another,
+ * which says what is happening instead of quietly moving a scope's tags onto a project they may not
+ * exist in.
  */
-export function Rows({
+export function ProjectCards<Card extends { project: string }>({
   value,
   onChange,
+  hint,
+  none,
+  blank,
+  children,
 }: {
-  value: ReachRow[];
-  onChange: (next: ReachRow[]) => void;
+  value: Card[];
+  onChange: (next: Card[]) => void;
+  /** What the list means, behind its question mark. */
+  hint: string;
+  /** What it says with no card in it, which is not the same for everything that has one. */
+  none: string;
+  /** A card for a project just added: the whole of it. */
+  blank: (project: string) => Card;
+  /** What is on a card under its project's name. */
+  children: (card: Card, onChange: (next: Card) => void) => ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const projects = useQuery({ queryKey: qk.projects, queryFn: getProjects });
   const all = projects.data?.projects ?? [];
-  /** The real slug of every row's project, so an empty one counts as the default it means. */
+  /** The real slug of every card's project, so an empty one counts as the default it means. */
   const taken = value.map(
-    (row) => projectNamed(all, row.project)?.slug ?? row.project,
+    (card) => projectNamed(all, card.project)?.slug ?? card.project,
   );
   const free = all.filter((p) => !taken.includes(p.slug));
 
-  const put = (at: number, row: ReachRow) =>
-    onChange(value.map((r, i) => (i === at ? row : r)));
+  const put = (at: number, card: Card) =>
+    onChange(value.map((c, i) => (i === at ? card : c)));
 
   return (
-    <Group
-      label="Reaches"
-      hint="Every project until one is added, and then only the ones listed. With no tags picked a row reaches its whole project; with several, any of them."
-    >
+    <Group label="Reaches" hint={hint}>
       <div className="flex flex-col gap-3">
         {value.length === 0 ? (
-          <p className="text-sm text-muted">
-            Every project, and everything in each.
-          </p>
+          <p className="text-sm text-muted">{none}</p>
         ) : null}
-        {value.map((row, at) => (
-          <Row
-            key={row.project}
-            row={row}
-            name={projectNamed(all, row.project)?.name ?? row.project}
-            onChange={(next) => put(at, next)}
-            onRemove={() => onChange(value.filter((_, i) => i !== at))}
-          />
+        {value.map((card, at) => (
+          <div
+            key={card.project}
+            className="flex flex-col gap-2 rounded-md bg-shade p-3"
+          >
+            <div className="flex items-center gap-2">
+              {"deleted" in card && card.deleted ? (
+                <span className="text-sm text-accent">
+                  {card.project} was deleted, and asking for it is refused. The
+                  row goes when this token&apos;s projects are next saved.
+                </span>
+              ) : (
+                <span className="text-sm font-medium">
+                  {projectNamed(all, card.project)?.name ?? card.project}
+                </span>
+              )}
+              <span className="flex-1" />
+              {/* Bare, like the rail's pencils: a slab the height of a field for one small dash was
+                  the heaviest thing on the row, and removing a row is the least of what it is for. */}
+              <button
+                type="button"
+                onClick={() => onChange(value.filter((_, i) => i !== at))}
+                aria-label="Remove this project"
+                title="Remove this project"
+                className="rounded-md p-1.5 text-faint hover:bg-line hover:text-fg"
+              >
+                <MinusIcon />
+              </button>
+            </div>
+            {children(card, (next) => put(at, next))}
+          </div>
         ))}
-        {/* Gone once every project has a row: there would be nothing left to add. */}
+        {/* Gone once every project has a card: there would be nothing left to add. */}
         {free.length > 0 ? (
           <div>
             <Button size="bar" onClick={() => setAdding(true)}>
@@ -271,7 +302,7 @@ export function Rows({
         taken={taken}
         onChoose={(project) => {
           setAdding(false);
-          onChange([...value, { project: project.slug, tags: [], any: true }]);
+          onChange([...value, blank(project.slug)]);
         }}
         onClose={() => setAdding(false)}
       />
@@ -279,79 +310,72 @@ export function Rows({
   );
 }
 
-function Row({
-  row,
-  name,
+/**
+ * The projects a token reaches. None at all is every project: a new token operates across the
+ * account until it is given some, and only then is it confined to the ones listed.
+ */
+export function Rows({
+  value,
   onChange,
-  onRemove,
+}: {
+  value: ReachRow[];
+  onChange: (next: ReachRow[]) => void;
+}) {
+  return (
+    <ProjectCards
+      value={value}
+      onChange={onChange}
+      hint="Every project until one is added, and then only the ones listed. With no tags picked a row reaches its whole project; with several, any of them."
+      none="Every project, and everything in each."
+      blank={(project): ReachRow => ({ project, tags: [], any: true })}
+    >
+      {(row, put) =>
+        row.deleted ? null : <RowTags row={row} onChange={put} />
+      }
+    </ProjectCards>
+  );
+}
+
+function RowTags({
+  row,
+  onChange,
 }: {
   row: ReachRow;
-  /** The project's name, written on the row. */
-  name: string;
   onChange: (next: ReachRow) => void;
-  onRemove: () => void;
 }) {
   const tags = useQuery({
     queryKey: qk.tagsOf(row.project),
     queryFn: () => getTags(row.project),
-    enabled: !row.deleted,
   });
 
   return (
-    <div className="flex flex-col gap-2 rounded-md bg-shade p-3">
-      <div className="flex items-center gap-2">
-        {row.deleted ? (
-          <span className="text-sm text-accent">
-            {row.project} was deleted, and asking for it is refused. The row
-            goes when this token&apos;s projects are next saved.
-          </span>
-        ) : (
-          <span className="text-sm font-medium">{name}</span>
-        )}
-        <span className="flex-1" />
-        {/* Bare, like the rail's pencils: a slab the height of a field for one small dash was
-            the heaviest thing on the row, and removing a row is the least of what it is for. */}
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label="Remove this project"
-          title="Remove this project"
-          className="rounded-md p-1.5 text-faint hover:bg-line hover:text-fg"
-        >
-          <MinusIcon />
-        </button>
-      </div>
-
-      {row.deleted ? null : (
-        <>
-          <TagCloud
-            tags={tags.data?.tags ?? []}
-            selected={row.tags}
-            onToggle={(slug) =>
-              onChange({
-                ...row,
-                tags: row.tags.includes(slug)
-                  ? row.tags.filter((s) => s !== slug)
-                  : [...row.tags, slug],
-              })
-            }
-          />
-          <p className="text-xs text-muted">
-            {reach(row)}{" "}
-            {/* An old token that needs every tag is the one case here where the pills do not
-                mean what they look like, so it says so where it can be seen. The switch is its
-                own press: changing a pill never widens a token on the quiet. */}
-            {!row.any && row.tags.length > 1 ? (
-              <Button
-                variant="link"
-                onClick={() => onChange({ ...row, any: true })}
-              >
-                Reach any of them instead
-              </Button>
-            ) : null}
-          </p>
-        </>
-      )}
-    </div>
+    <>
+      <TagCloud
+        tags={tags.data?.tags ?? []}
+        selected={row.tags}
+        onToggle={(slug) =>
+          onChange({
+            ...row,
+            tags: row.tags.includes(slug)
+              ? row.tags.filter((s) => s !== slug)
+              : [...row.tags, slug],
+          })
+        }
+      />
+      <p className="text-xs text-muted">
+        {reach(row)}{" "}
+        {/* An old token that needs every tag is the one case here where the pills do not mean what
+            they look like, so it says so where it can be seen. The switch is its own press:
+            changing a pill never widens a token on the quiet. */}
+        {!row.any && row.tags.length > 1 ? (
+          <Button
+            variant="link"
+            onClick={() => onChange({ ...row, any: true })}
+          >
+            Reach any of them instead
+          </Button>
+        ) : null}
+      </p>
+    </>
   );
 }
