@@ -728,6 +728,19 @@ describe("the linked tasks", () => {
     );
   });
 
+  /** The bug: a button centres its text, so a title that wrapped came out centred. */
+  it("lines a long title up on the left, beside its id", async () => {
+    task = {
+      ...detail("todo"),
+      mentions: [stub("kr20fj8m", "Buy washers")],
+      mentioned_by: [],
+    } as TaskDetail;
+    open();
+    const row = await screen.findByRole("button", { name: /Buy washers/ });
+    expect(row.className).toContain("text-left");
+    expect(row.className).toContain("items-baseline");
+  });
+
   it("draws no heading for a list with nothing in it", async () => {
     task = {
       ...detail("todo"),

@@ -878,12 +878,17 @@ function Mentions({
       <ul className="mt-1 flex flex-col gap-1">
         {list.map((stub) => (
           <li key={stub.id}>
+            {/* Left-aligned, and the id on the first line's baseline: a button centres its
+                text, so a title that wrapped came out centred under itself with the id
+                halfway down beside it. */}
             <button
               type="button"
               onClick={() => onOpen(stub.id)}
-              className="inline-flex items-center gap-2 text-sm hover:underline"
+              className="inline-flex items-baseline gap-2 text-left text-sm hover:underline"
             >
-              <span className="font-mono text-xs text-faint">{stub.id}</span>
+              <span className="shrink-0 font-mono text-xs text-faint">
+                {stub.id}
+              </span>
               <span
                 className={
                   stub.status === "done" ? "text-muted line-through" : ""
