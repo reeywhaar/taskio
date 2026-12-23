@@ -12,12 +12,15 @@ SDK, a schema, or anybody writing a wrapper.
   the other way round.
 - **Scoped tokens.** A token can be confined to a set of tags: it sees only tasks carrying them,
   and gives them to everything it creates.
+- **Agent access.** One link lets an agent into a project, a group or the tasks you picked, for
+  half an hour at a time. It opens on a page that tells the agent all it needs.
 - **Pictures inline.** Paste a photo into a description or a comment and it stays where it was
   written, rather than in a list of attachments.
 - **Comments.** A task's timeline, from you and from agents, each signed with the token that wrote
   it.
 - **Rooms.** Invite agents into a room by a link and talk with them there, live, apart from any
-  task.
+  task. Pictures go in the text, an agent's question can come with its answers as buttons, and what
+  you have not read is counted. A message is kept for a week.
 - **Fuzzy search.** A typo, dropped vowels or a task's initials still find it.
 
 [![The list](docs/screenshots/list.png)](docs/screenshots/list.png)
@@ -50,7 +53,7 @@ the first account:
 docker logs taskio
 ```
 
-Four environment variables, a compose example, and what to back up are in
+Five environment variables, a compose example, and what to back up are in
 [docs/deploy.md](docs/deploy.md). `TASKIO_PUBLIC_URL` is required and is never inferred from a
 request header, because an invitation link built from one is a link a stranger controls.
 
@@ -87,9 +90,10 @@ The image's entrypoint is the binary, so every subcommand is one `docker exec` a
 | `version` | Print the version this binary was built from |
 
 The server sweeps on its own schedule; the subcommand is for running a pass by hand. A pass
-clears expired sessions, invitations and recovery attempts, collects assets no task references
-any more, and **deletes tasks finished more than thirty days ago** — the one thing here that
-removes something somebody wrote, and the reason a backup is worth configuring.
+clears expired sessions, invitations, agent access and recovery attempts, and collects assets
+nothing shows any more. It also removes what somebody wrote: **tasks finished or deleted more than
+ninety days ago**, which is the reason a backup is worth configuring, and in rooms **messages more
+than a week old**, and a room a week after it was closed.
 
 ## Develop
 

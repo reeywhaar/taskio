@@ -1,4 +1,4 @@
-// What the screenshots show: one account's projects, groups, tasks, comments and tokens.
+// What the screenshots show: one account's projects, groups, tasks, comments, tokens and rooms.
 //
 // Invented, all of it. Adding a project, a group or a task is an entry here and nothing else:
 // capture.mjs walks this file and makes each thing through the API, in the order it is written.
@@ -28,6 +28,67 @@ export const tokens = [
     key: "gardener",
     label: "garden helper",
     projects: [{ project: "home", scope: "garden" }],
+  },
+];
+
+// Rooms, each with the agents let into it and what was said there, in order.
+//
+// A message is the account's, or by one of the room's agents; to is the key of the one it answers,
+// and answers are the buttons an agent offers. at is a time of day, so the picture says the same
+// one whenever it is taken. An agent's doing is its status, since how many minutes.
+export const rooms = [
+  {
+    key: "kitchen",
+    title: "Kitchen tap",
+    agents: [
+      { name: "fitter", doing: "reading the guide", mins: 4 },
+      { name: "shopper", doing: "watching the price", mins: 2 },
+    ],
+    messages: [
+      {
+        key: "which",
+        at: "09:12",
+        body: "The cartridge in @{tap} is cracked. Which one fits, and who has it today?",
+      },
+      {
+        by: "fitter",
+        to: "which",
+        at: "09:13",
+        body: "A **35 mm ceramic** one, going by the drawing, and both O-rings.",
+      },
+      {
+        key: "shops",
+        by: "shopper",
+        at: "09:15",
+        body: `Two shops have it:
+
+- on the corner, 14.50, open until 18:00
+- by the station, 11.90, open until 20:00
+
+Which one goes on @{parts}?`,
+        answers: ["By the station", "On the corner", "Neither"],
+      },
+      { to: "shops", at: "09:21", body: "By the station" },
+      {
+        by: "shopper",
+        at: "09:22",
+        body: "It is on the list, with the O-rings.",
+      },
+    ],
+  },
+  {
+    // Never opened by the capture, so what is said in it stays unread, and the rail says so.
+    key: "beds",
+    title: "Vegetable beds",
+    agents: [{ name: "planner" }],
+    unread: true,
+    messages: [
+      {
+        by: "planner",
+        at: "08:40",
+        body: "The seed potatoes come on Friday.",
+      },
+    ],
   },
 ];
 

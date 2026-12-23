@@ -33,7 +33,7 @@ import { createHash } from "node:crypto";
 import { crc32, inflateSync } from "node:zlib";
 
 import { Browser, findChromium, waitFor } from "../../web/scripts/cdp.mjs";
-import { account, images, projects, search, tokens } from "./seed.mjs";
+import { account, images, projects, rooms, search, tokens } from "./seed.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -208,13 +208,15 @@ for (const p of rest)
   });
 
 const secrets = {};
+/** Every token made, in the order the Access page is to list them. */
+const listed = [];
 for (const t of tokens) {
-  secrets[t.key] = (
-    await api("/api/tokens", {
-      method: "POST",
-      body: { label: t.label, projects: t.projects },
-    })
-  ).secret;
+  const { token, secret } = await api("/api/tokens", {
+    method: "POST",
+    body: { label: t.label, projects: t.projects },
+  });
+  secrets[t.key] = secret;
+  listed.push(token.id);
 }
 
 // Every task first, so a description can mention one written after it.
@@ -281,6 +283,74 @@ for (const p of projects) {
   }
 }
 
+// Let in as an agent is: the invitation's page is where its token is.
+const talks = {};
+for (const room of rooms) {
+  const { id } = await api("/api/rooms", {
+    method: "POST",
+    body: { title: room.title },
+  });
+  const agents = {};
+  for (const { name } of room.agents) {
+    const { url, token } = await api(`/api/rooms/${id}/invites`, {
+      method: "POST",
+      body: { name },
+    });
+    const page = await fetch(url).then((r) => r.text());
+    const secret =
+      /tk_[A-Za-z0-9_-]+/.exec(page)?.[0] ??
+      die(`no token on ${name}'s invitation`, page);
+    agents[name] = { token, secret };
+  }
+  const said = {};
+  let last = 0;
+  for (const m of room.messages) {
+    const made = await api(`/api/rooms/${id}/messages`, {
+      method: "POST",
+      body: {
+        body: [
+          ...(m.to ? [`[[reply-to: @${said[m.to]}]]`] : []),
+          resolveText(m.body),
+          ...(m.answers ?? []).map((a) => `[[answer: ${a}]]`),
+        ].join("\n"),
+      },
+      as: m.by ? agents[m.by].secret : undefined,
+    });
+    if (m.key) said[m.key] = made.id;
+    last = made.id;
+    times.push(
+      `UPDATE room_messages SET created_at = ${today(m.at)} WHERE id = ${made.id};`,
+    );
+  }
+  // After the messages: saying something clears it.
+  for (const { name, doing } of room.agents)
+    if (doing)
+      await api(`/api/rooms/${id}/status`, {
+        method: "POST",
+        body: { text: doing },
+        as: agents[name].secret,
+      });
+  if (!room.unread)
+    await api(`/api/rooms/${id}/read`, { method: "POST", body: { to: last } });
+  talks[room.key] = { id, agents };
+  // The last let in first, as the page has it; the room has them the other way round.
+  listed.push(...room.agents.map((a) => agents[a.name].token).toReversed());
+}
+
+// An agent let into a project for a while, which is the other kind of token on the Access page.
+const { token: passing } = await api(`/api/access?project=${first.slug}`, {
+  method: "POST",
+  body: {},
+});
+listed.push(passing);
+
+// They are listed newest first, and were all made within a second or two, which orders nothing.
+listed.forEach((id, i) =>
+  times.push(
+    `UPDATE tokens SET created_at = ${now - 60 * (i + 1)} WHERE id = '${id}';`,
+  ),
+);
+
 // Nothing in the API sets a time, and a list where everything was written a second ago shows
 // neither ages nor the staleness they are coloured by.
 step("backdating");
@@ -289,6 +359,29 @@ run("sqlite3", [join(data, "taskio.db"), times.join("\n")]);
 function seconds(span) {
   const [, n, unit] = /^(\d+)([hdw])$/.exec(span) ?? die(`not a span: ${span}`);
   return Number(n) * { h: 3600, d: 86400, w: 604800 }[unit];
+}
+
+/** A time of day, today, in seconds. */
+function today(at) {
+  const [h, m] = at.split(":").map(Number);
+  return Math.floor(new Date().setHours(h, m, 0, 0) / 1000);
+}
+
+/**
+ * Written just before the picture, so what counts minutes counts the same ones on every run: half
+ * way into one, with the other half to photograph it in.
+ */
+function minutes(rows) {
+  const at = Math.floor(Date.now() / 1000);
+  run("sqlite3", [
+    join(data, "taskio.db"),
+    rows
+      .map(
+        ([id, column, mins]) =>
+          `UPDATE tokens SET ${column} = ${at + mins * 60 + Math.sign(mins) * 30} WHERE id = '${id}';`,
+      )
+      .join("\n"),
+  ]);
 }
 
 // --- the shots -----------------------------------------------------------------------------
@@ -458,10 +551,13 @@ const shots = [
     go: () => browser.open("/"),
     notes: [
       {
-        at: "li[data-task] button",
-        text: "Clear the gutters",
+        at: "li[data-task]",
+        text: "3 weeks ago",
+        tight: true,
         say: "Ages warm up as a task goes stale",
-        side: "right",
+        side: "below",
+        dx: 88,
+        dy: 3,
       },
     ],
   },
@@ -469,6 +565,33 @@ const shots = [
     name: "row",
     go: () => browser.open("/"),
     element: `li[data-task="${ids.tap}"]`,
+    // Less than the gap to the toolbar over it, whose buttons would be cut in half.
+    margin: 7,
+  },
+  {
+    name: "room",
+    go: async () => {
+      const { id, agents } = talks.kitchen;
+      minutes(
+        rooms
+          .find((r) => r.key === "kitchen")
+          .agents.map((a) => [agents[a.name].token, "status_at", -a.mins]),
+      );
+      await browser.open(`/rooms/${id}`);
+      await waitFor(() =>
+        browser.eval(
+          "document.querySelectorAll('[data-message]').length > 0 && !!document.querySelector('ul[aria-label=Agents] li[title]')",
+        ),
+      );
+    },
+    notes: [
+      {
+        at: "[data-message] button[aria-pressed=true]",
+        say: "Answer an agent in one press",
+        side: "right",
+        dx: 190,
+      },
+    ],
   },
   {
     name: "search",
@@ -510,7 +633,7 @@ const shots = [
         at: "dialog[open] button",
         text: "View",
         say: "View shows it rendered",
-        side: "left",
+        side: "below",
       },
     ],
   },
@@ -565,12 +688,10 @@ const shots = [
   {
     name: "tokens",
     go: async () => {
-      await browser.open("/settings");
+      minutes([[passing, "expires_at", 24]]);
+      await browser.open("/access");
       await waitFor(() =>
         browser.eval(`!!${tokensPanel}?.querySelector("li, tr")`),
-      );
-      await browser.eval(
-        `(${tokensPanel}.scrollIntoView({ block: "start" }), true)`,
       );
     },
     notes: [
@@ -579,6 +700,16 @@ const shots = [
         text: "Home · garden",
         say: "Scoped: it sees only garden tasks",
         side: "below",
+        dx: 134,
+      },
+      {
+        at: "section li",
+        text: "stops in",
+        tight: true,
+        say: "An agent let in by a link, for half an hour at a time",
+        side: "below",
+        dx: 110,
+        width: 360,
       },
     ],
   },
@@ -604,7 +735,9 @@ for (const shot of shots) {
   await settled();
   await disguise();
   if (NOTES && shot.notes) await annotate(shot.notes);
-  const clip = shot.element ? await around(shot.element) : undefined;
+  const clip = shot.element
+    ? await around(shot.element, shot.margin)
+    : undefined;
   const file = join(OUT, `${shot.name}.png`);
   const png = stamp(await browser.png(clip), SCALE);
   const before = existsSync(file) ? readFileSync(file) : null;
@@ -685,7 +818,8 @@ function stamp(png, scale) {
  * With the content pinned, a run still moved a few dozen anti-aliased pixels at an edge by a few
  * levels now and then, and git saw a new file. Kept when under a thousandth of the pixels differ
  * and none by more than 24 of 255: a moved icon or a changed word is far more than 24 levels,
- * and a changed colour is far more than a thousandth of the picture.
+ * and a changed colour is far more than a thousandth of the picture. One level is not counted: a
+ * gradient drawn again comes out that much different all over, and nobody can see it.
  */
 function alike(before, after) {
   const a = decode(before);
@@ -706,7 +840,7 @@ function alike(before, after) {
       worst = Math.max(worst, Math.abs(a.pixels[at + c] - b.pixels[at + c]));
     }
     if (worst > 24) return false;
-    if (worst > 0) differing++;
+    if (worst > 1) differing++;
   }
   return differing <= (a.pixels.length / a.channels) * 0.001;
 }
