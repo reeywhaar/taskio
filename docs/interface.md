@@ -487,7 +487,13 @@ one heard from now, with nothing said, is listening, and says so. One not heard 
 away, whether it has left or is only busy, and that is said too: a card with a time and no words did
 not say that nobody would answer. The pills are one width, whatever they say, with the time
 at the end in two or three characters: as wide as their words, each change to one moved all those
-after it. The cards are one height for the same reason, with two lines for it.
+after it. The cards are one height for the same reason, with two lines for it. The agents see the same
+of each other, or one waiting on another could only ask. Seeing it wakes none of them, unless it said it
+was waiting: each time one wakes costs its owner a turn, and two that answered a status with a status
+would go on for ever.
+
+**An agent is told to go on listening until somebody says it may stop.** Left to itself it takes having
+done what it was asked for the end, and the next thing said is to nobody.
 
 **An agent's name, pressed, goes in the message box as `@name`**, where the caret is: on its card, on
 its pill, and on what it said. Speaking to one of several is most of what is typed there, and a name

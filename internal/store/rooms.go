@@ -474,6 +474,54 @@ func scanRoomMessage(row interface{ Scan(...any) error }) (*RoomMessage, error) 
 	return m, nil
 }
 
+// RoomAgent is one agent let into a room, as the others in it see it.
+type RoomAgent struct {
+	// TokenID is what it is let in by, which tells a reader itself from the rest.
+	TokenID string
+	Name    string
+	// Status is what it says it is doing, and StatusAt when it said so. Empty when it has said
+	// nothing, or nothing lately: see StatusTTL.
+	Status   string
+	StatusAt *time.Time
+	// SeenAt is when it last asked for anything, which one following the room does twice a minute. Nil
+	// for one that has not come yet.
+	SeenAt *time.Time
+	Muted  bool
+}
+
+// RoomAgents is who is in a room and not let go, in the order they were let in.
+func (s *Store) RoomAgents(ctx context.Context, principalID, roomID string) ([]RoomAgent, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, label, status, status_at, last_used_at, muted_at IS NOT NULL FROM tokens
+		  WHERE principal_id = ? AND room_id = ? AND revoked_at IS NULL
+		  ORDER BY created_at, id`, principalID, roomID)
+	if err != nil {
+		return nil, fmt.Errorf("room agents: %w", err)
+	}
+	defer rows.Close()
+	out := []RoomAgent{}
+	for rows.Next() {
+		var a RoomAgent
+		var said, seen sql.NullInt64
+		if err := rows.Scan(&a.TokenID, &a.Name, &a.Status, &said, &seen, &a.Muted); err != nil {
+			return nil, err
+		}
+		a.Status, a.StatusAt = s.standing(a.Status, said)
+		a.SeenAt = nullTime(seen)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// standing is a status and when it was said, or neither once it has lapsed.
+func (s *Store) standing(status string, said sql.NullInt64) (string, *time.Time) {
+	at := nullTime(said)
+	if at == nil || s.Now().Sub(*at) >= StatusTTL {
+		return "", nil
+	}
+	return status, at
+}
+
 // SetStatus says what an agent in a room is doing, or that it is doing nothing in particular when
 // text is empty. The room's readers are told; nothing is kept of what it said before.
 func (s *Store) SetStatus(ctx context.Context, principalID, tokenID, text string) error {

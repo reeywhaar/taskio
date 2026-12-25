@@ -1,8 +1,11 @@
 package api
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,6 +38,40 @@ type roomBody struct {
 	Access []roomAccessBody `json:"access"`
 	// Unread is the account's, and left out for an agent.
 	Unread *int `json:"unread,omitempty"`
+	// Agents is who is in it, for a room asked for by itself.
+	Agents []roomAgentBody `json:"agents,omitempty"`
+	// Muted is said to a muted agent, which is not told who is in it or what they are doing.
+	Muted bool `json:"muted,omitempty"`
+}
+
+// roomAgentBody is an agent in a room, as the others in it see it.
+type roomAgentBody struct {
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	StatusAt *int64 `json:"status_at"`
+	SeenAt   *int64 `json:"seen_at"`
+	Muted    bool   `json:"muted"`
+}
+
+// statusesOf is a mark of what every agent but the reader is doing: the same for as long as none of
+// them says otherwise, comes or goes. Not of when it was said, so saying the same again changes nothing.
+func statusesOf(agents []store.RoomAgent, reader string) string {
+	h := sha256.New()
+	for _, a := range agents {
+		if a.TokenID != reader {
+			fmt.Fprintf(h, "%q %q %t\n", a.Name, a.Status, a.Muted)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+func renderAgents(agents []store.RoomAgent) []roomAgentBody {
+	out := make([]roomAgentBody, len(agents))
+	for i, a := range agents {
+		out[i] = roomAgentBody{Name: a.Name, Status: a.Status, StatusAt: unixPtr(a.StatusAt),
+			SeenAt: unixPtr(a.SeenAt), Muted: a.Muted}
+	}
+	return out
 }
 
 // roomAccessBody is one project a room's agents reach, or one group in it.
@@ -156,7 +193,9 @@ func (s *Server) createRoom(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, renderRoom(room))
 }
 
-// getRoom is a room as its reader sees it: the account any of its own, an agent its own.
+// getRoom is a room as its reader sees it: the account any of its own, an agent its own. With who is
+// in it and what each is doing, so an agent waiting on another can look rather than ask. Not for a
+// muted one: a status is words another wrote, and it is told nothing.
 func (s *Server) getRoom(w http.ResponseWriter, r *http.Request) {
 	room, err := s.store.Room(r.Context(), principalOf(r).ID, r.PathValue("id"))
 	if err != nil {
@@ -166,6 +205,16 @@ func (s *Server) getRoom(w http.ResponseWriter, r *http.Request) {
 	body := renderRoom(room)
 	if tokenOf(r) != nil {
 		body.Unread = nil
+	}
+	if isMuted(tokenOf(r)) {
+		body.Muted = true
+	} else {
+		agents, err := s.store.RoomAgents(r.Context(), room.PrincipalID, room.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		body.Agents = renderAgents(agents)
 	}
 	writeJSON(w, http.StatusOK, body)
 }
@@ -247,6 +296,11 @@ With ?wait= it waits, up to that many seconds and never more than thirty, for so
 said when there is nothing yet: an agent reads a room with a loop of plain requests, each one
 answered the moment there is something to answer it with. Plain HTTP rather than a socket,
 because an agent works in one-off commands, where curl is everywhere and a socket client is not.
+
+An agent is told with each answer what the others are doing, and a wait does not end for that alone:
+every one of them would be woken by each status, and one it set in turn would wake the rest. One that
+is waiting on another asks with ?statuses=, the mark it was last given, and is answered once it is out
+of date. A mark rather than a yes, or what changed between two reads would be missed.
 */
 func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -263,8 +317,8 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if back && (q.Has("after") || q.Has("wait")) {
-		refuse(w, http.StatusBadRequest, CodeInvalid, "before goes back, so after and wait do not go with it.")
+	if back && (q.Has("after") || q.Has("wait") || q.Has("statuses")) {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "before goes back, so after, wait and statuses do not go with it.")
 		return
 	}
 	var wait time.Duration
@@ -311,7 +365,18 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		if len(list) > 0 || wait == 0 {
+		// Not for a muted one: a status is words another wrote.
+		var agents []store.RoomAgent
+		statuses, turned := "", false
+		if reader != "" && !muted && !back {
+			if agents, err = s.store.RoomAgents(r.Context(), principal, room); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			statuses = statusesOf(agents, reader)
+			turned = q.Has("statuses") && q.Get("statuses") != statuses
+		}
+		if len(list) > 0 || turned || wait == 0 {
 			more := back && len(list) > roomBackMax
 			if more {
 				list = list[1:]
@@ -328,6 +393,13 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			}
 			if muted {
 				body["muted"] = true
+			}
+			if agents != nil {
+				body["agents"] = renderAgents(agents)
+				body["statuses"] = statuses
+			}
+			if turned {
+				body["status_changed"] = true
 			}
 			// For drawing, which a browser does. Not for an agent: a message can name a picture the
 			// room was never shown, and its size would be something said about it.

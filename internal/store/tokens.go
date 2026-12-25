@@ -307,11 +307,7 @@ func (s *Store) Tokens(ctx context.Context, principalID string) ([]*Token, error
 			return nil, err
 		}
 		tok.IdleTTL = time.Duration(idle) * time.Second
-		if at := nullTime(said); at != nil && s.Now().Sub(*at) < StatusTTL {
-			tok.StatusAt = at
-		} else {
-			tok.Status = ""
-		}
+		tok.Status, tok.StatusAt = s.standing(tok.Status, said)
 		tok.CreatedAt = time.Unix(created, 0).UTC()
 		tok.ExpiresAt = nullTime(expires)
 		tok.LastUsedAt = nullTime(used)

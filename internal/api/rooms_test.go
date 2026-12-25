@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -300,6 +301,13 @@ func TestAMutedAgentIsToldNothingUntilItMaySpeak(t *testing.T) {
 	if m := a.json(a.do("GET", say, "")); len(m["messages"].([]any)) != 0 || m["muted"] != true {
 		t.Errorf("a read while muted = %v", m)
 	}
+	// A status is words another wrote, so none of those either, however it asks.
+	for _, path := range []string{say, say + "?statuses=", "/api/rooms/" + room} {
+		m := a.json(a.do("GET", path, ""))
+		if m["muted"] != true || m["agents"] != nil || m["statuses"] != nil || m["status_changed"] != nil {
+			t.Errorf("GET %s while muted = %v", path, m)
+		}
+	}
 
 	mute("false")
 	select {
@@ -493,6 +501,112 @@ func TestAnAgentSaysWhatItIsDoing(t *testing.T) {
 	}
 	if st.Changes() != before {
 		t.Error("a status is a change a backup is sent for")
+	}
+}
+
+// The agents in a room see what each other are doing, on the room and with every read; a status ends
+// the wait of one that asked for it, and of nobody else.
+func TestAgentsSeeWhatTheOthersAreDoing(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	_, b := invite(t, s, c, room, "tester")
+	at := "/api/rooms/" + room
+	// What each is said to be doing, by name.
+	doing := func(m map[string]any) map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		list, _ := m["agents"].([]any)
+		for _, x := range list {
+			one := x.(map[string]any)
+			out[one["name"].(string)], _ = one["status"].(string)
+		}
+		return out
+	}
+	read := func(q string) map[string]any {
+		t.Helper()
+		return b.json(b.do("GET", at+"/messages?"+q, ""))
+	}
+
+	a.do("POST", at+"/status", `{"text":"fixing the tests"}`)
+	want := map[string]string{"builder": "fixing the tests", "tester": ""}
+	first := read("after=0")
+	if got := doing(first); !maps.Equal(got, want) {
+		t.Errorf("with a read = %v, want %v", got, want)
+	}
+	whole := b.json(b.do("GET", at, ""))
+	if got := doing(whole); !maps.Equal(got, want) {
+		t.Errorf("on the room = %v, want %v", got, want)
+	}
+	for _, x := range whole["agents"].([]any) {
+		one := x.(map[string]any)
+		if one["seen_at"] == nil || one["muted"] != false || (one["status_at"] == nil) != (one["status"] == "") {
+			t.Errorf("agent = %v", one)
+		}
+		if len(one) != 5 {
+			t.Errorf("an agent is told more of another than that: %v", one)
+		}
+	}
+	mark, _ := first["statuses"].(string)
+
+	// Its own status, or the same one said again, is no change.
+	b.do("POST", at+"/status", `{"text":"waiting for builder"}`)
+	a.do("POST", at+"/status", `{"text":"fixing the tests"}`)
+	if m := read("after=0&statuses=" + mark); m["statuses"] != mark || m["status_changed"] != nil {
+		t.Errorf("nothing changed = %v", m)
+	}
+
+	wait := func(q string) chan map[string]any {
+		got := make(chan map[string]any, 1)
+		go func() { got <- read("after=0&wait=10" + q) }()
+		return got
+	}
+	asked, plain := wait("&statuses="+mark), wait("")
+	time.Sleep(200 * time.Millisecond)
+	a.do("POST", at+"/status", `{"text":"writing it up"}`)
+	select {
+	case m := <-asked:
+		if m["status_changed"] != true || doing(m)["builder"] != "writing it up" || len(m["messages"].([]any)) != 0 {
+			t.Errorf("the read that asked = %v", m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a status did not answer the read that asked for it")
+	}
+	select {
+	case m := <-plain:
+		t.Errorf("a status answered a read that did not ask: %v", m)
+	case <-time.After(300 * time.Millisecond):
+	}
+	c.do("POST", at+"/messages", `{"body":"Hello"}`)
+	select {
+	case m := <-plain:
+		if len(m["messages"].([]any)) != 1 || doing(m)["builder"] != "writing it up" || m["status_changed"] != nil {
+			t.Errorf("the read that did not = %v", m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a message did not answer the read")
+	}
+
+	// Changed between two reads: the next one says so at once.
+	start := time.Now()
+	if m := read("after=99&wait=10&statuses=" + mark); m["status_changed"] != true {
+		t.Errorf("a change between two reads = %v", m)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("which took %s", took)
+	}
+	if r := b.do("GET", at+"/messages?before=&statuses="+mark, ""); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("reading back with statuses = %s, want 400", r.Status)
+	}
+	// Once let go it is not in the room.
+	for _, x := range c.json(c.do("GET", "/api/tokens", ""))["tokens"].([]any) {
+		if tok := x.(map[string]any); tok["label"] == "builder" {
+			c.do("DELETE", "/api/tokens/"+tok["id"].(string), "")
+		}
+	}
+	if got := doing(read("after=0")); !maps.Equal(got, map[string]string{"tester": "waiting for builder"}) {
+		t.Errorf("after builder was let go = %v", got)
 	}
 }
 
