@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { readAnswers } from "@app/answers";
+import { readAnswers, wantsWords } from "@app/answers";
 
 const asked = (body: string) => readAnswers(body).answers;
 const offer = (...answers: string[]) =>
@@ -53,5 +53,15 @@ describe("answers", () => {
     expect(asked(`\`\`\`\nQ?\n${two}\n\`\`\``)).toEqual([]);
     expect(asked(`\`\`\`\nQ?\n${two}`)).toEqual([]);
     expect(asked(`\`\`\`\ncode\n\`\`\`\n${two}`)).toHaveLength(2);
+  });
+});
+
+describe("an answer that needs words", () => {
+  it("is one that ends as if there were more of it", () => {
+    expect(
+      ["Change something…", "Other...", "Yes", "Wait… no", "v1.2"].filter(
+        wantsWords,
+      ),
+    ).toEqual(["Change something…", "Other..."]);
   });
 });

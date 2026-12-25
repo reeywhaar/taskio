@@ -218,6 +218,19 @@ func TestARoomIsReadBackFromItsEnd(t *testing.T) {
 			t.Errorf("%s = %v to %v, %d of them, more %v, want %v", query, first, last, n, more, want)
 		}
 	}
+	// Going on, the most one read gives, and that there are others after them.
+	for range 98 {
+		c.do("POST", say, `{"body":"Hello"}`)
+	}
+	for query, want := range map[string]struct {
+		last float64
+		n    int
+		more any
+	}{"?after=0": {200, 200, true}, "?after=1": {201, 200, nil}, "?after=200": {201, 1, nil}} {
+		if _, last, n, more := read(query); last != want.last || n != want.n || more != want.more {
+			t.Errorf("%s = to %v, %d of them, more %v, want %v", query, last, n, more, want)
+		}
+	}
 	for _, query := range []string{"?before=x", "?before=0", "?before=4&after=1", "?before=4&wait=5"} {
 		if r := c.do("GET", say+query, ""); r.StatusCode != http.StatusBadRequest {
 			t.Errorf("%s = %s, want 400", query, r.Status)

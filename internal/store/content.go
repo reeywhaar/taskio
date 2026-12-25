@@ -29,6 +29,12 @@ var (
 	// Images only: a description carrying a base64 PDF is a file being uploaded through a text
 	// field, and POST /api/assets is the route for that.
 	dataURI = regexp.MustCompile(`data:(image/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)`)
+
+	// A picture still written as bytes once those that could be read were taken out.
+	unread = regexp.MustCompile(`!\[([^\]\n]*)\]\(\s*<?data:`)
+
+	// Code, where a picture is only written about. A fence nobody closed runs to the end.
+	inCode = regexp.MustCompile("(?s)```.*?(?:```|\\z)|~~~.*?(?:~~~|\\z)|`[^`\n]*`")
 )
 
 // InlineMax is how many images one write may carry, and how many bytes of them.
@@ -54,7 +60,7 @@ func (s *Store) inlineAssets(ctx context.Context, principalID, text string) (str
 func (s *Store) inlinePictures(ctx context.Context, principalID, text string) (string, []string, error) {
 	matches := dataURI.FindAllStringSubmatchIndex(text, -1)
 	if len(matches) == 0 {
-		return text, nil, nil
+		return text, nil, noneUnread(text)
 	}
 	if len(matches) > InlineMax {
 		return "", nil, tooLarge("That is more than %d images at once.", InlineMax)
@@ -94,7 +100,16 @@ func (s *Store) inlinePictures(ctx context.Context, principalID, text string) (s
 		last = m[1]
 	}
 	out.WriteString(text[last:])
-	return out.String(), sent, nil
+	return out.String(), sent, noneUnread(out.String())
+}
+
+// noneUnread refuses a picture sent as bytes that are missing or not base64, and says which. Kept, it
+// is a broken picture that only its readers find out about.
+func noneUnread(text string) error {
+	if m := unread.FindStringSubmatch(inCode.ReplaceAllString(text, "")); m != nil {
+		return Invalid("The picture %q has no bytes that can be read. It is sent as data:image/png;base64, and then the file in base64.", m[1])
+	}
+	return nil
 }
 
 // normalizeMentions rewrites every @prefix to the full id it names.

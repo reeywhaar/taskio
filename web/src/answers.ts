@@ -31,3 +31,6 @@ export function readAnswers(body: string): { text: string; answers: string[] } {
     ? { text: body, answers: [] }
     : { text: said.join("\n"), answers };
 }
+
+/** Whether an answer is only the start of one, as "Change something…" is, and needs words of its own. */
+export const wantsWords = (answer: string) => /(…|\.\.\.)$/.test(answer);

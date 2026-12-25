@@ -607,6 +607,22 @@ describe("Rooms", () => {
     await waitFor(() => expect(postRoomMessage).toHaveBeenCalledTimes(2));
   });
 
+  it("opens the box for an answer that needs words, and sends nothing", async () => {
+    messages = [say(7, "Merge?\n[[answer: Yes]]\n[[answer: Change it…]]")];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const box = (await screen.findByLabelText(
+      "Message",
+    )) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "The title" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Change it…" }));
+    expect(box.value).toBe("[[reply-to: @7]]\nThe title");
+    expect(document.activeElement).toBe(box);
+    expect(postRoomMessage).not.toHaveBeenCalled();
+    expect(lit()).toEqual([]);
+  });
+
   it("opens with the last page, and goes back for what is further up", async () => {
     messages = Array.from({ length: 25 }, (_, i) =>
       say(i + 1, `Message ${i + 1}`),
@@ -737,6 +753,62 @@ describe("Rooms", () => {
       expect(patchTokensById).toHaveBeenLastCalledWith("late", {
         muted: false,
       }),
+    );
+  });
+
+  it("shows a press on mute at once, whatever another agent's waits for, and goes back if it fails", async () => {
+    const agent = (label: string) =>
+      ({
+        id: label,
+        label,
+        room: PLANNING,
+        revoked_at: null,
+        last_used_at: Date.now() / 1000,
+        muted_at: null,
+      }) as Token;
+    tokens = [agent("judge"), agent("late")];
+    const asked: { id: string; muted?: boolean; end: (ok: boolean) => void }[] =
+      [];
+    vi.mocked(patchTokensById).mockImplementation(
+      (id, { muted }) =>
+        new Promise((resolve, reject) => {
+          const end = (ok: boolean) => {
+            if (!ok) return reject(new Error("No such token."));
+            tokens = tokens.map((t) =>
+              t.id === id ? { ...t, muted_at: muted ? 1 : null } : t,
+            );
+            resolve({} as Token);
+          };
+          asked.push({ id, muted, end });
+        }),
+    );
+    const calls = () => asked.map(({ id, muted }) => [id, muted]);
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    // Both, with neither answered yet.
+    fireEvent.click(await pill("Mute judge"));
+    await pill("Unmute judge");
+    fireEvent.click(answer("Mute late"));
+    fireEvent.click(await pill("Unmute late"));
+    await pill("Mute late");
+    // One agent's go one at a time.
+    expect(calls()).toEqual([
+      ["judge", true],
+      ["late", true],
+    ]);
+    asked[1]!.end(true);
+    await waitFor(() => expect(calls()[2]).toEqual(["late", false]));
+    expect(answer("Mute late")).toBeDefined();
+    expect(answer("Unmute judge")).toBeDefined();
+    asked[2]!.end(true);
+
+    asked[0]!.end(false);
+    expect(await screen.findByText("could not be muted")).toBeDefined();
+    expect(answer("Mute judge")).toBeDefined();
+    expect(answer("Mute late")).toBeDefined();
+    vi.mocked(patchTokensById).mockImplementation(() =>
+      Promise.resolve({} as Token),
     );
   });
 

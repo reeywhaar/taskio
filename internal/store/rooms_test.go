@@ -445,6 +445,33 @@ func TestNamingAPictureDoesNotShowIt(t *testing.T) {
 	}
 }
 
+// A picture whose bytes are missing or garbled is refused by name, and one only written about is not.
+func TestAPictureThatCannotBeReadIsRefused(t *testing.T) {
+	st, p, _, _ := accessFixture(t)
+	ctx := context.Background()
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	good := "![good](data:image/png;base64," + base64.StdEncoding.EncodeToString(pngOf(t, 1)) + ")"
+	for body, refused := range map[string]bool{
+		"![shot](data:image/png;base64,)":             true,
+		"![shot](data:image/png;base64,!!!!)":         true,
+		"![shot]( data:image/png,abc )":               true,
+		good + " and ![shot](data:image/png;base64,)": true,
+		good: false,
+		"Send it as `![shot](data:image/png;base64,…)`.":         false,
+		"So:\n```\n![shot](data:image/png;base64,…)\n```\nThen.": false,
+		"So:\n```\n![shot](data:image/png;base64,…)":             false,
+		"It starts with data:image/png;base64, and goes on.":     false,
+	} {
+		_, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "x", TokenID: "k_agent", Body: body})
+		if refused && (!errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), `"shot"`)) {
+			t.Errorf("%q = %v, want it refused by its name", body, err)
+		}
+		if !refused && err != nil {
+			t.Errorf("%q = %v, want it said", body, err)
+		}
+	}
+}
+
 // pngOf is a picture unlike the others, one pixel of a shade of its own.
 func pngOf(t *testing.T, shade byte) []byte {
 	t.Helper()

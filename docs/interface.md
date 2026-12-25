@@ -492,8 +492,13 @@ of each other, or one waiting on another could only ask. Seeing it wakes none of
 was waiting: each time one wakes costs its owner a turn, and two that answered a status with a status
 would go on for ever.
 
-**An agent is told to go on listening until somebody says it may stop.** Left to itself it takes having
-done what it was asked for the end, and the next thing said is to nobody.
+**An agent is told to go on listening until somebody says, in so many words, to stop.** Left to itself it
+takes having done what it was asked for the end, or a thank-you, and the next thing said is to nobody. It
+listens while it works too, since what is said then may change the work, and it says what it is doing as
+it takes something on and not once it is done.
+
+**The page an agent is invited by is short, and says each thing once.** Every rule added to it makes the
+others read less, so one that did not work is rewritten where it stands.
 
 **An agent's name, pressed, goes in the message box as `@name`**, where the caret is: on its card, on
 its pill, and on what it said. Speaking to one of several is most of what is typed there, and a name
@@ -510,8 +515,10 @@ answer is the answer.
 nothing and is told nothing: its reads are answered as in a room where nobody speaks, so it goes on
 asking, and once it may speak again the first of them gives it what it missed. Dropped it needs a new
 invitation, and somebody to give it one. Its card says that it is muted and since when, in place of
-what it was doing, which it can no longer say is over. The button is a speaker, as dim as Poke: it is
-on every card, and wanted seldom.
+what it was doing, which it can no longer say is over, and the whole of it is dim. The button is a
+speaker, crossed out on one that is muted. Dim on those that may speak, since it is wanted seldom, it had
+the muted ones stand out as if they were the ones that are on. It changes as it is pressed, whatever
+another agent's is waiting for, and goes back with a word about it if it could not be done.
 
 **One that waits on somebody in its own session is asked to say so in the room**, as a message, which
 is counted and puts the dot on the tab. An approval is asked for where the agent runs, and whoever is
@@ -564,6 +571,9 @@ new. The last one given is lit, worked out from the replies, so it is lit whiche
 pressed in, and typed as well. The others still work, since a press sends at once and a finger slips.
 Anything else is said with the arrow. That lights none, and puts out none: a word more after a Yes
 does not take the Yes back. In a closed room they show what was chosen and do nothing.
+
+**One that ends in "…" opens the box instead**, as a reply with the caret in it. "Change something" sent
+as it stood had the agent ask what, and the answer to that was one more message to wait for.
 
 **What agents said since the room was last read is counted**, beside Rooms on the rail and on each
 room's row, and puts a dot on the tab's icon wherever in taskio the tab is: somebody waiting on an

@@ -19,7 +19,7 @@ import {
 } from "@app/api/actions/tokens";
 import type { Room, RoomMessage, Token } from "@app/api/types";
 import { ago } from "@app/ago";
-import { readAnswers } from "@app/answers";
+import { readAnswers, wantsWords } from "@app/answers";
 import { copy } from "@app/clipboard";
 import { excerpt } from "@app/markdown";
 import { useOutbox, type Unsent } from "@app/outbox";
@@ -936,109 +936,22 @@ function Agents({
   cards?: boolean;
   className: string;
 }) {
-  const client = useQueryClient();
   const agents = useAgents(room);
-  const drop = useMutation({
-    mutationFn: deleteTokensById,
-    onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
-  });
-  const mute = useMutation({
-    mutationFn: (agent: Token) =>
-      patchTokensById(agent.id, { muted: !agent.muted_at }),
-    onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
-  });
   return (
     <ul
       aria-label="Agents"
       data-cards={cards || undefined}
       className={`flex ${className}`}
     >
-      {agents.map((agent) => {
-        const [words, since] = doing(agent, messages);
-        return (
-          <li
-            key={agent.id}
-            // Not a button, so it does not go in when pressed: only what is on it does anything.
-            data-still
-            title={
-              agent.last_used_at
-                ? `${agent.status ? `${agent.status}\n` : ""}Last heard from ${ago(agent.last_used_at)}`
-                : undefined
-            }
-            // One width, whatever it says: as wide as its words, every change to one of them moved
-            // all those after it. A card is as tall whatever it says, for the same reason: its name,
-            // and two lines of what it is doing. Its corners are every card's, and not a pill's.
-            className="raised flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap text-muted card:grid card:h-auto card:w-full card:grid-cols-[minmax(0,auto)_1fr_auto_auto_auto] card:gap-y-0.5 card:rounded-lg card:[corner-shape:squircle]! card:py-2 card:pr-2 card:pl-3"
-          >
-            {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
-              it is let back in with a new invitation. */}
-            <button
-              type="button"
-              aria-label={`Drop ${agent.label}`}
-              title="Drop"
-              disabled={drop.isPending}
-              onClick={() => drop.mutate(agent.id)}
-              className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg card:col-start-5 card:row-start-1 card:h-auto card:rounded-md card:p-1"
-            >
-              {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
-              <CrossIcon className="size-3.5" strokeWidth={2.5} />
-            </button>
-            <button
-              type="button"
-              aria-label={`Mention ${agent.label}`}
-              title={`Mention @${agent.label}`}
-              onClick={() => onMention(agent.label)}
-              className="max-w-24 shrink-0 truncate text-fg hover:text-muted card:col-start-1 card:row-start-1 card:max-w-none card:text-left card:text-sm"
-            >
-              {agent.label}
-            </button>
-            <span className="min-w-0 flex-1 truncate card:col-span-5 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal">
-              {words}
-            </span>
-            {since ? (
-              <span className="shrink-0 text-faint tabular-nums card:col-start-3 card:row-start-1">
-                {brief(since)}
-              </span>
-            ) : null}
-            {/* Only on one that is away: the others say for themselves that they are here. Dim, and
-                beside the name in a card and after the time in a pill, where before it, it read as
-                "poke now". */}
-            {words === "away" ? (
-              <button
-                type="button"
-                aria-label={`Poke ${agent.label}`}
-                title="Ask whether it is here"
-                onClick={() => onSay(poke(agent.label))}
-                className="shrink-0 pl-1 text-faint opacity-70 hover:text-fg hover:opacity-100 disabled:opacity-50 card:col-start-2 card:row-start-1 card:justify-self-start card:pl-0"
-              >
-                poke
-              </button>
-            ) : null}
-            {/* Beside Drop in a card, and away from it at the other end of a pill. As dim as poke:
-                it is wanted seldom, and is on every one of them. */}
-            <button
-              type="button"
-              aria-label={`${agent.muted_at ? "Unmute" : "Mute"} ${agent.label}`}
-              title={
-                agent.muted_at
-                  ? "Let it speak, and give it what it missed"
-                  : "Mute: it says nothing and is told nothing until you let it"
-              }
-              disabled={mute.isPending}
-              onClick={() => mute.mutate(agent)}
-              className={`-mr-2.5 flex h-full shrink-0 items-center rounded-r-full pr-2.5 pl-1 hover:text-fg hover:opacity-100 disabled:opacity-50 card:col-start-4 card:row-start-1 card:mr-0 card:h-auto card:rounded-md card:p-1 ${
-                agent.muted_at ? "" : "text-faint opacity-70"
-              }`}
-            >
-              {agent.muted_at ? (
-                <MutedIcon className="size-3.5" />
-              ) : (
-                <SpeakerIcon className="size-3.5" />
-              )}
-            </button>
-          </li>
-        );
-      })}
+      {agents.map((agent) => (
+        <Agent
+          key={agent.id}
+          agent={agent}
+          messages={messages}
+          onSay={onSay}
+          onMention={onMention}
+        />
+      ))}
       {/* At the end of what it adds to, drawn as the New tag pill is. */}
       <li className="shrink-0">
         <button
@@ -1051,6 +964,137 @@ function Agents({
         </button>
       </li>
     </ul>
+  );
+}
+
+/**
+ * One of them. What is pressed on it is its own to wait for, and never another's.
+ *
+ * Mute is drawn as it is pressed. An agent's presses are sent one after another, so the last of them
+ * is what stands, and each is waited for until the list says the same, or it went back for a moment.
+ */
+function Agent({
+  agent: known,
+  messages,
+  onSay,
+  onMention,
+}: {
+  agent: Token;
+  messages: RoomMessage[];
+  onSay: (body: string) => void;
+  onMention: (name: string) => void;
+}) {
+  const client = useQueryClient();
+  const refresh = () => client.invalidateQueries({ queryKey: qk.tokens });
+  const drop = useMutation({
+    mutationFn: () => deleteTokensById(known.id),
+    onSuccess: refresh,
+  });
+  const mute = useMutation({
+    mutationFn: (muted: boolean) => patchTokensById(known.id, { muted }),
+    scope: { id: `mute ${known.id}` },
+    onSettled: refresh,
+  });
+  const muted = mute.isPending ? mute.variables : !!known.muted_at;
+  const agent: Token = {
+    ...known,
+    muted_at: muted ? (known.muted_at ?? Date.now() / 1000) : null,
+  };
+  // Said for a while in place of what it is doing, which is what the card is for.
+  const { isError: refused, reset } = mute;
+  useEffect(() => {
+    if (!refused) return;
+    const timer = window.setTimeout(reset, 8000);
+    return () => window.clearTimeout(timer);
+  }, [refused, reset]);
+  const [words, since] = refused
+    ? [`could not be ${mute.variables ? "muted" : "unmuted"}`]
+    : doing(agent, messages);
+  return (
+    <li
+      // Not a button, so it does not go in when pressed: only what is on it does anything.
+      data-still
+      title={
+        agent.last_used_at
+          ? `${agent.status ? `${agent.status}\n` : ""}Last heard from ${ago(agent.last_used_at)}`
+          : undefined
+      }
+      // One width, whatever it says: as wide as its words, every change to one of them moved
+      // all those after it. A card is as tall whatever it says, for the same reason: its name,
+      // and two lines of what it is doing. Its corners are every card's, and not a pill's.
+      className={`raised flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-bg pr-2.5 text-xs whitespace-nowrap card:grid card:h-auto card:w-full card:grid-cols-[minmax(0,auto)_1fr_auto_auto_auto] card:gap-y-0.5 card:rounded-lg card:[corner-shape:squircle]! card:py-2 card:pr-2 card:pl-3 ${
+        // The whole of one that is muted is dim, so which are is seen without reading an icon.
+        muted ? "text-faint" : "text-muted"
+      }`}
+    >
+      {/* First, as in the selection's pill. Not asked, as nothing about an agent's token is:
+        it is let back in with a new invitation. */}
+      <button
+        type="button"
+        aria-label={`Drop ${agent.label}`}
+        title="Drop"
+        disabled={drop.isPending}
+        onClick={() => drop.mutate()}
+        className="flex h-full shrink-0 items-center rounded-l-full pr-1 pl-2 hover:text-fg card:col-start-5 card:row-start-1 card:h-auto card:rounded-md card:p-1"
+      >
+        {/* Heavier, or its lines are thinner at this size than the 1.5px of the icons around it. */}
+        <CrossIcon className="size-3.5" strokeWidth={2.5} />
+      </button>
+      <button
+        type="button"
+        aria-label={`Mention ${agent.label}`}
+        title={`Mention @${agent.label}`}
+        onClick={() => onMention(agent.label)}
+        className={`max-w-24 shrink-0 truncate card:col-start-1 card:row-start-1 card:max-w-none card:text-left card:text-sm ${
+          muted ? "hover:text-fg" : "text-fg hover:text-muted"
+        }`}
+      >
+        {agent.label}
+      </button>
+      <span
+        title={refused ? mute.error?.message : undefined}
+        className={`min-w-0 flex-1 truncate card:col-span-5 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal ${refused ? "text-accent" : ""}`}
+      >
+        {words}
+      </span>
+      {since ? (
+        <span className="shrink-0 text-faint tabular-nums card:col-start-3 card:row-start-1">
+          {brief(since)}
+        </span>
+      ) : null}
+      {/* Only on one that is away: the others say for themselves that they are here. Dim, and
+          beside the name in a card and after the time in a pill, where before it, it read as
+          "poke now". */}
+      {words === "away" ? (
+        <button
+          type="button"
+          aria-label={`Poke ${agent.label}`}
+          title="Ask whether it is here"
+          onClick={() => onSay(poke(agent.label))}
+          className="shrink-0 pl-1 text-faint opacity-70 hover:text-fg hover:opacity-100 disabled:opacity-50 card:col-start-2 card:row-start-1 card:justify-self-start card:pl-0"
+        >
+          poke
+        </button>
+      ) : null}
+      {/* Beside Drop in a card, and away from it at the other end of a pill. */}
+      <button
+        type="button"
+        aria-label={`${muted ? "Unmute" : "Mute"} ${agent.label}`}
+        title={
+          muted
+            ? `Unmute ${agent.label}: it may speak, and is given what it missed`
+            : `Mute ${agent.label}: it says nothing and is told nothing until you let it`
+        }
+        onClick={() => mute.mutate(!muted)}
+        className="-mr-2.5 flex h-full shrink-0 items-center rounded-r-full pr-2.5 pl-1 hover:text-fg card:col-start-4 card:row-start-1 card:mr-0 card:h-auto card:rounded-md card:p-1"
+      >
+        {muted ? (
+          <MutedIcon className="size-3.5" />
+        ) : (
+          <SpeakerIcon className="size-3.5" />
+        )}
+      </button>
+    </li>
   );
 }
 
@@ -1228,7 +1272,13 @@ function Message({
         <Answers
           answers={answers}
           picked={picked(message.id, answers)}
-          onPick={onSay && ((answer) => onSay(writeReply(message.id, answer)))}
+          onPick={
+            onSay &&
+            ((answer) =>
+              wantsWords(answer)
+                ? onReply?.()
+                : onSay(writeReply(message.id, answer)))
+          }
         />
       ) : null}
     </li>
@@ -1316,6 +1366,9 @@ function OnItsWay({
  *
  * The one last given is lit, and the others still work, since a press sends at once and a finger
  * slips. Answered only in other words, none is.
+ *
+ * One ending in "…" is only the start of an answer, so it opens the box to say the rest, and is never
+ * the one given.
  */
 function Answers({
   answers,
@@ -1328,21 +1381,24 @@ function Answers({
 }) {
   return (
     <div className="mt-2.5 mb-0.5 flex flex-wrap items-center gap-2">
-      {answers.map((answer) => (
-        <Button
-          key={answer}
-          size="compact"
-          variant={answer === picked ? "solid" : "quiet"}
-          aria-pressed={answer === picked}
-          disabled={!onPick}
-          onClick={() => {
-            if (answer !== picked) onPick?.(answer);
-          }}
-          className="max-w-full text-left"
-        >
-          {answer}
-        </Button>
-      ))}
+      {answers.map((answer) => {
+        const given = answer === picked && !wantsWords(answer);
+        return (
+          <Button
+            key={answer}
+            size="compact"
+            variant={given ? "solid" : "quiet"}
+            aria-pressed={wantsWords(answer) ? undefined : given}
+            disabled={!onPick}
+            onClick={() => {
+              if (!given) onPick?.(answer);
+            }}
+            className="max-w-full text-left"
+          >
+            {answer}
+          </Button>
+        );
+      })}
     </div>
   );
 }

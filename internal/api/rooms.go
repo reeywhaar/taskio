@@ -20,8 +20,8 @@ import (
 // minute while nothing is said.
 const roomWaitMax = 30 * time.Second
 
-// roomReadMax is the most messages one read returns. A reader that wants more asks again from
-// the last one it was given.
+// roomReadMax is the most messages one read returns. It says when there are more, and a reader asks
+// again from the last one it was given.
 const roomReadMax = 200
 
 // roomBackMax is the most one read going back returns: a page of it, for somebody scrolling up.
@@ -351,15 +351,16 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 	for {
 		// A muted agent is answered as in a room where nobody speaks, so it goes on listening. It
 		// asks after the last message it was given, so once it is let speak it is given the rest.
+		//
+		// Either way one over is asked for, which is whether there are more.
 		var list []*store.RoomMessage
 		var err error
 		switch {
 		case muted:
 		case back:
-			// One over, which is whether there are more.
 			list, err = s.store.RoomMessagesBefore(r.Context(), principal, room, before, roomBackMax+1)
 		default:
-			list, err = s.store.RoomMessages(r.Context(), principal, room, after, roomReadMax)
+			list, err = s.store.RoomMessages(r.Context(), principal, room, after, roomReadMax+1)
 		}
 		if err != nil {
 			s.fail(w, r, err)
@@ -377,9 +378,12 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			turned = q.Has("statuses") && q.Get("statuses") != statuses
 		}
 		if len(list) > 0 || turned || wait == 0 {
-			more := back && len(list) > roomBackMax
-			if more {
-				list = list[1:]
+			// The one over is the oldest going back, and the newest going on.
+			more := false
+			if back && len(list) > roomBackMax {
+				more, list = true, list[1:]
+			} else if !back && len(list) > roomReadMax {
+				more, list = true, list[:roomReadMax]
 			}
 			out := make([]roomMessageBody, 0, len(list))
 			texts := make([]string, 0, len(list))
@@ -388,7 +392,7 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 				texts = append(texts, m.Body)
 			}
 			body := map[string]any{"messages": out}
-			if back {
+			if back || more {
 				body["more"] = more
 			}
 			if muted {
