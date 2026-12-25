@@ -826,6 +826,11 @@ those rows out: a selection can span projects and searches, and neither press lo
 picked elsewhere. The view cannot change while picking — the segments are where the actions are
 — so a selection is all todos or all finished.
 
+**A pick finished somewhere else is let go**, by an agent or in another tab, and so is one deleted.
+Its row leaves the list, and kept, the last one left an empty list under "1 selected", with the
+segments gone and the task on the other side of them. One that is only filtered away is still picked,
+so an empty list says **Show done** while picking, which ends it: the segments are not there to say it.
+
 On a phone the page scrolls as one, so the row stays at the top while picking: the actions are
 wanted at any point down a long list. Above the breakpoint the head stays put anyway.
 

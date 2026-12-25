@@ -36,6 +36,7 @@ import { Elsewhere } from "@app/islands/app/Elsewhere";
 import { Access, Settings } from "@app/islands/app/Settings";
 import { Rooms } from "@app/islands/app/Rooms";
 import { useLastList } from "@app/islands/app/lastList";
+import { picks, useLetGo, type Selection } from "@app/islands/app/picked";
 import {
   printAnd,
   scrollToOffset,
@@ -44,6 +45,7 @@ import {
   useLocation,
   type Filters,
   type Location,
+  type View,
 } from "@app/islands/app/route";
 
 export function App() {
@@ -55,7 +57,7 @@ export function App() {
    * one ends it. Held here rather than in the list
    * so the phone's bar, which belongs to the rail, can let an agent in on them too.
    */
-  const [selection, setSelection] = useState<string[] | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
 
   // A tags value the pills cannot represent can only have come from outside. It is dropped and
   // the URL rewritten, so the address bar never shows a filter that is not in effect.
@@ -126,9 +128,6 @@ function Shell({
   );
 }
 
-/** A selection with nothing in it is no selection: picking ends with the last one unticked. */
-const picks = (ids: string[]) => (ids.length ? ids : null);
-
 function List({
   location,
   onGo,
@@ -141,8 +140,8 @@ function List({
   onGo: (next: Location) => void;
   onReplace: (next: Location) => void;
   onClose: (fallback: Location) => void;
-  selection: string[] | null;
-  setSelection: React.Dispatch<React.SetStateAction<string[] | null>>;
+  selection: Selection;
+  setSelection: React.Dispatch<React.SetStateAction<Selection>>;
 }) {
   const client = useQueryClient();
   const behind = useBehind();
@@ -341,6 +340,7 @@ function List({
       : [];
   /** Every row on screen, which is what a selection is made from. */
   const rows = away.length ? [...tasks, ...away] : tasks;
+  useLetGo(JSON.stringify(params), view, rows, selection, setSelection);
   const rowOf = (task: Task, apart: boolean) => (
     <TaskRow
       key={task.id}
@@ -596,6 +596,17 @@ function List({
               filters={filters}
               onClear={(next) => onGo({ ...location, filters: next })}
               onWrite={(title) => setWriting(title)}
+              onView={
+                selection
+                  ? (next) => {
+                      stopPicking();
+                      onGo({
+                        ...location,
+                        filters: { ...filters, view: next },
+                      });
+                    }
+                  : undefined
+              }
             />
           ) : (
             <>
@@ -729,24 +740,34 @@ function Empty({
   filters,
   onClear,
   onWrite,
+  onView,
 }: {
   filters: Filters;
   onClear: (next: Filters) => void;
   /** What was searched for, on its way to being the title of a task instead. */
   onWrite: (title: string) => void;
+  /** To another view, ending the picking. Only while picking, when the segments are not drawn. */
+  onView?: (next: View) => void;
 }) {
   const searching = filters.q !== "";
   const tagged = filters.tags.length > 0;
+  const next = filters.view === "todo" ? "done" : "todo";
+  const across = onView ? (
+    <Button onClick={() => onView(next)}>Show {next}</Button>
+  ) : null;
 
   if (!searching && !tagged) {
     return (
-      <p className="mt-8 text-center text-sm text-muted">
-        {filters.view === "pinned"
-          ? "Nothing is pinned."
-          : filters.view === "done"
-            ? "Nothing finished yet."
-            : "No tasks yet."}
-      </p>
+      <div className="mt-8 flex flex-col items-center gap-3">
+        <p className="text-sm text-muted">
+          {filters.view === "pinned"
+            ? "Nothing is pinned."
+            : filters.view === "done"
+              ? "Nothing finished yet."
+              : "No tasks yet."}
+        </p>
+        {across}
+      </div>
     );
   }
 
@@ -772,6 +793,7 @@ function Empty({
             Create a task
           </Button>
         ) : null}
+        {across}
         <Button
           onClick={() =>
             onClear({
