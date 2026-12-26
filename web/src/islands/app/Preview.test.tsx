@@ -73,6 +73,22 @@ describe("Preview", () => {
     expect(onMention).toHaveBeenCalledWith("kr20fj8m", 3);
   });
 
+  it("opens a task by its address here, and leaves any other link to be followed", () => {
+    const onMention = vi.fn();
+    const here = window.location.origin;
+    preview(
+      `[one](${here}/t/kr20fj8m#c3) [two](${here}/docs) [three](https://example.com/t/kr20fj8m)`,
+      vi.fn(),
+      onMention,
+    );
+    const [one, two, three] = document.querySelectorAll(".prose a");
+    expect(fireEvent.click(one!)).toBe(false);
+    expect(onMention).toHaveBeenCalledExactlyOnceWith("kr20fj8m", 3);
+    fireEvent.click(two!);
+    fireEvent.click(three!);
+    expect(onMention).toHaveBeenCalledTimes(1);
+  });
+
   /** A new tab is the link's own business, and it is a real link for that. */
   it("leaves a mention pressed for a new tab to the link", () => {
     const onMention = vi.fn();

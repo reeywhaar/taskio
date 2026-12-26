@@ -16,7 +16,7 @@ func TestAMessageIsForWhomItNamesAndWhomItAnswers(t *testing.T) {
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	tokens := map[string]string{}
 	for _, name := range []string{"judge", "Judge two", "builder-2", "Ведущий", "a.b (old)", "gone"} {
-		_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name)
+		_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name, false)
 		if err != nil {
 			t.Fatal(err)
 		}

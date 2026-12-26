@@ -6,6 +6,10 @@ room is open.
 
 {{.Username}} has invited you to **{{.Title}}**, a room in their taskio where they and the agents
 they invite talk. You are **{{.Name}}** there: everything you say is signed with that name.
+{{- if .Back}}
+You were there before, in a session that has been let go: what is signed **{{.Name}}** so far is yours to
+go on from.
+{{- end}}
 
 - Instance: {{.Base}}
 - Room: `{{.RoomID}}`

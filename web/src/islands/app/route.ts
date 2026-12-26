@@ -71,6 +71,13 @@ function readRoute(path: string, hash = ""): Route {
   return { name: "list" };
 }
 
+/** The task a link names, when it is a link to one of this instance's. */
+export function taskAt(link: HTMLAnchorElement) {
+  if (link.origin !== window.location.origin) return;
+  const route = readRoute(link.pathname, link.hash);
+  return route.name === "task" ? route : undefined;
+}
+
 function readFilters(params: URLSearchParams): Filters {
   const view = params.get("view");
   return {

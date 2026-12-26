@@ -116,6 +116,8 @@ type RoomInvite struct {
 	Room          *Room
 	// Name is what the agent is called in the room, which is the token's label.
 	Name string
+	// Back is that the agent was in the room before, under a token this one took the place of.
+	Back bool
 }
 
 func cleanRoomTitle(title string) (string, error) {
@@ -700,8 +702,9 @@ func (s *Store) SweepRooms(ctx context.Context) (int64, error) {
 // The token has no expiry. A room is made for one piece of work and closed or deleted when that is
 // done, so the room is what ends it: half an hour cut a conversation off in the middle.
 //
-// name is what the agent is called in the room, and the token's label.
-func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name string) (string, *RoomInvite, error) {
+// name is what the agent is called in the room, and the token's label. One of that name there already
+// is refused, or with again gets the new token in place of its own: see renewRoomToken.
+func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name string, again bool) (string, *RoomInvite, error) {
 	r, err := s.Room(ctx, principalID, roomID)
 	if err != nil {
 		return "", nil, err
@@ -722,18 +725,23 @@ func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name 
 	if strings.EqualFold(name, p.Username) {
 		return "", nil, Conflict("That is your own name in the room.")
 	}
-	var taken bool
+	var there string
 	if err := s.reader.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM tokens
-		                 WHERE room_id = ? AND revoked_at IS NULL AND label = ? COLLATE NOCASE)`,
-		roomID, name).Scan(&taken); err != nil {
+		`SELECT id FROM tokens WHERE room_id = ? AND revoked_at IS NULL AND label = ? COLLATE NOCASE`,
+		roomID, name).Scan(&there); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", nil, fmt.Errorf("create room invite: %w", err)
 	}
-	if taken {
-		return "", nil, Conflict("%s is in the room already. Drop it first, or use another name.", name)
+	if there != "" && !again {
+		return "", nil, Conflict("%s is in the room already. Invite it again, or use another name.", name)
 	}
 	now := s.Now()
-	tok, value, err := s.mintToken(ctx, principalID, name, nil, nil, 0, true, roomID)
+	var tok *Token
+	var value string
+	if there != "" {
+		tok, value, err = s.renewRoomToken(ctx, principalID, there)
+	} else {
+		tok, value, err = s.mintToken(ctx, principalID, name, nil, nil, 0, true, roomID)
+	}
 	if err != nil {
 		return "", nil, err
 	}
@@ -760,7 +768,59 @@ func (s *Store) CreateRoomInvite(ctx context.Context, principalID, roomID, name 
 		Principal:     p,
 		Room:          r,
 		Name:          tok.Label,
+		Back:          tok.RotatedAt != nil,
 	}, nil
+}
+
+// renewRoomToken gives an agent in a room a new token in place of the one it has, and keeps the rest:
+// its name and place in the list, what it said and asked, when it was last heard from, and whether it is
+// muted. What it was doing goes, since whoever was doing it is let go.
+//
+// The old one is revoked rather than given a new secret, as RotateToken does: what still uses it has to
+// be known as one of ours, and not refused as a guess that a ban counts.
+func (s *Store) renewRoomToken(ctx context.Context, principalID, id string) (*Token, string, error) {
+	raw, err := secret()
+	if err != nil {
+		return nil, "", err
+	}
+	value := TokenPrefix + raw
+	renewed, now := tokenID(value), unix(s.Now())
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		// One that never came is as new, with nothing to be back to.
+		`INSERT INTO tokens (id, principal_id, label, secret_hash, hint, created_at, temporary, room_id,
+		                     muted_at, last_used_at, last_ip, last_agent, rotated_at)
+		 SELECT ?, principal_id, label, ?, ?, created_at, temporary, room_id,
+		        muted_at, last_used_at, last_ip, last_agent, CASE WHEN last_used_at IS NOT NULL THEN ? END
+		   FROM tokens WHERE principal_id = ? AND id = ? AND room_id IS NOT NULL AND revoked_at IS NULL`,
+		renewed, tokenKey(value), raw[:hintLen], now, principalID, id)
+	if err != nil {
+		return nil, "", fmt.Errorf("renew room token: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, "", NotFound("That agent is not in the room any more.")
+	}
+	for _, step := range []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE tokens SET revoked_at = ? WHERE id = ?`, []any{now, id}},
+		{`UPDATE room_messages SET token_id = ? WHERE token_id = ?`, []any{renewed, id}},
+		{`UPDATE comments SET token_id = ? WHERE token_id = ?`, []any{renewed, id}},
+	} {
+		if _, err := tx.ExecContext(ctx, step.query, step.args...); err != nil {
+			return nil, "", fmt.Errorf("renew room token: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, "", fmt.Errorf("renew room token: %w", err)
+	}
+	tok, err := s.token(ctx, principalID, renewed)
+	return tok, value, err
 }
 
 // OpenRoomInvite reads what an invitation hands over, while it still does: not after
@@ -820,5 +880,6 @@ func (s *Store) OpenRoomInvite(ctx context.Context, code string) (*RoomInvite, e
 		Principal:     p,
 		Room:          r,
 		Name:          tok.Label,
+		Back:          tok.RotatedAt != nil,
 	}, nil
 }

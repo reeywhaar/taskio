@@ -60,7 +60,7 @@ func TestAQuestionWaitsUntilItIsSeenTo(t *testing.T) {
 	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
 	tokens := map[string]string{}
 	for _, name := range []string{"builder", "judge"} {
-		_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name)
+		_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name, false)
 		if err != nil {
 			t.Fatal(err)
 		}

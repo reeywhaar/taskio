@@ -14,6 +14,7 @@ import {
   toggleCheck,
   Unrendered,
 } from "@app/markdown";
+import { taskAt } from "@app/islands/app/route";
 
 /**
  * A description as it reads: the words, with nothing to write in.
@@ -23,8 +24,8 @@ import {
  *
  * Three things in it answer a press. A box ticks, which is an edit to the text it was rendered
  * from — the box itself, so the words beside it can be selected like any others. A mention opens
- * that task, read the same way, over this one, or in a room goes to the message it numbers. And a
- * code block copies.
+ * that task, read the same way, over what is on screen, and so does its address written out; or in a
+ * room it goes to the message it numbers. And a code block copies.
  */
 export function Preview({
   source,
@@ -60,13 +61,13 @@ export function Preview({
 
   const press = (e: MouseEvent) => {
     if (!(e.target instanceof Element)) return;
-    const chip = e.target.closest("a.mention[data-task]");
-    if (chip) {
+    const link = e.target.closest("a");
+    const task = link && taskAt(link);
+    if (task) {
       // A new tab or window is the link's own business, and it is a real link for that.
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
       e.preventDefault();
-      const comment = Number(chip.getAttribute("data-comment")) || undefined;
-      onMention(chip.getAttribute("data-task") ?? "", comment);
+      onMention(task.id, task.comment);
       return;
     }
     const numbered = e.target.closest("button.mention[data-to]");

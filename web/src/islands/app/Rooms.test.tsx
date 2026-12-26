@@ -28,6 +28,27 @@ let messages: RoomMessage[] = [];
 let tokens: Token[] = [];
 
 vi.mock("@app/api/actions/assets", () => ({ postAssets: vi.fn() }));
+vi.mock("@app/api/actions/tags", () => ({
+  getTags: () => Promise.resolve({ tags: [] }),
+}));
+vi.mock("@app/api/actions/tasks", () => ({
+  getTasksById: (id: string) =>
+    Promise.resolve({
+      id,
+      title: "Water the plants",
+      description: "Twice a week.",
+      project: "garden",
+      status: "todo",
+      priority: 0,
+      color: "",
+      tags: [],
+      comments: [],
+      mentions: [],
+      mentioned_by: [],
+      created_at: 1_800_000_000,
+      updated_at: 1_800_000_000,
+    }),
+}));
 vi.mock("@app/api/actions/auth", () => ({
   getAuthMe: () => Promise.resolve({ username: "misha" }),
 }));
@@ -300,9 +321,9 @@ describe("Rooms", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent.trim()),
     ).toEqual([
-      "latenot joined yet",
+      "latenot joined yetreinvite",
       "taskiofixing the tests4m",
-      "judgeaway5mpoke",
+      "judgeaway5mpokereinvite",
       "builderlisteningnow",
       "Invite agent",
     ]);
@@ -362,10 +383,10 @@ describe("Rooms", () => {
         "long agolisteningnow",
         "freshpokednow",
         "busyreading1m",
-        "goneaway1hpoke",
+        "goneaway1hpokereinvite",
         "judgelisteningnow",
-        "stuckno answer3m",
-        "silentno answer3m",
+        "stuckno answer3mreinvite",
+        "silentno answer3mreinvite",
         "Invite agent",
       ]),
     );
@@ -1084,11 +1105,77 @@ describe("Rooms", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Invite" }));
     await waitFor(() =>
-      expect(postRoomInvite).toHaveBeenCalledWith(PLANNING, "builder"),
+      expect(postRoomInvite).toHaveBeenCalledWith(PLANNING, "builder", false),
     );
     expect((await screen.findByLabelText("Link")).textContent).toBe(
       "https://taskio.example.com/access/xyz",
     );
+  });
+
+  it("invites one that is gone again, from its card or by its name", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const agent = (id: string, more: Partial<Token>) =>
+      ({ id, label: id, room: PLANNING, revoked_at: null, ...more }) as Token;
+    tokens = [
+      agent("judge", { last_used_at: now - 7200 }),
+      agent("builder", { last_used_at: now }),
+      agent("back", { last_used_at: now - 7200, rotated_at: now - 120 }),
+      agent("here", { last_used_at: now, rotated_at: now - 120 }),
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    fireEvent.click(await pill("Reinvite judge"));
+    expect(screen.queryByRole("button", { name: "Reinvite builder" })).toBe(
+      null,
+    );
+    expect(screen.queryByRole("button", { name: "Reinvite here" })).toBe(null);
+    expect(
+      screen.getByText("back").closest("li")!.textContent!.replace(/\s/g, ""),
+    ).toBe("backnotbackyet2mreinvite");
+
+    const name = screen.getByLabelText<HTMLInputElement>("Name in the room");
+    expect(name.value).toBe("judge");
+    expect(screen.getByText(/its old token stops working/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reinvite" }));
+    await waitFor(() =>
+      expect(postRoomInvite).toHaveBeenLastCalledWith(PLANNING, "judge", true),
+    );
+    expect(await screen.findByLabelText("Link")).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }),
+    );
+
+    // One that looks as if it were here has no button, and is known by its name.
+    fireEvent.click(screen.getByRole("button", { name: "Invite agent" }));
+    const typed = screen.getByLabelText<HTMLInputElement>("Name in the room");
+    expect(typed.value).toBe("");
+    fireEvent.change(typed, { target: { value: "build" } });
+    expect(screen.getByRole("button", { name: "Invite" })).toBeTruthy();
+    fireEvent.change(typed, { target: { value: "Builder " } });
+    fireEvent.click(screen.getByRole("button", { name: "Reinvite" }));
+    await waitFor(() =>
+      expect(postRoomInvite).toHaveBeenLastCalledWith(
+        PLANNING,
+        "Builder",
+        true,
+      ),
+    );
+  });
+
+  it("opens a task over the room, and stays in it", async () => {
+    messages[1]!.body = "Done: @kr20fj8m";
+    const onGo = vi.fn();
+    mount(<Rooms location={at({ name: "room", id: PLANNING })} onGo={onGo} />);
+    fireEvent.click(await screen.findByRole("link", { name: "@kr20fj8m" }));
+    expect(await screen.findByText("Water the plants")).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Water the plants")).toBe(null),
+    );
+    expect(onGo).not.toHaveBeenCalled();
   });
 
   it("lets a room's agents reach a project or some of its groups", async () => {

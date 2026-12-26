@@ -618,6 +618,8 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 type roomInviteRequest struct {
 	// Name is what the agent is called in the room.
 	Name string `json:"name"`
+	// Again lets one of that name there already have the link, and its token stops working.
+	Again bool `json:"again"`
 }
 
 // inviteToRoom makes a link that lets an agent into one room, as agent access does for a
@@ -627,7 +629,7 @@ func (s *Server) inviteToRoom(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	code, invite, err := s.store.CreateRoomInvite(r.Context(), principalOf(r).ID, r.PathValue("id"), req.Name)
+	code, invite, err := s.store.CreateRoomInvite(r.Context(), principalOf(r).ID, r.PathValue("id"), req.Name, req.Again)
 	if err != nil {
 		s.roomFail(w, r, err)
 		return
@@ -650,6 +652,8 @@ type roomPage struct {
 	Base, Username, Token string
 	LinkExpires           string
 	RoomID, Title, Name   string
+	// Back is that an agent of that name was there before, in another session.
+	Back bool
 	// Note is what the account asks of every agent in the room, or empty.
 	Note string
 	// Reach is what the room reaches of the tasks as the page is opened: none, a project, or a group
@@ -675,6 +679,7 @@ func roomMarkdown(base string, inv *store.RoomInvite) string {
 		RoomID:      inv.Room.ID,
 		Title:       inv.Room.Title,
 		Name:        inv.Name,
+		Back:        inv.Back,
 		Note:        inv.Room.Note,
 	}
 	for _, a := range inv.Room.Access {

@@ -28,7 +28,7 @@ func TestRoomsAreNotAChangeABackupIsSentFor(t *testing.T) {
 	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Hello"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder"); err != nil {
+	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder", false); err != nil {
 		t.Fatal(err)
 	}
 	closed := true
@@ -73,7 +73,7 @@ func TestTalkingInARoom(t *testing.T) {
 	if _, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Three"}); !errors.Is(err, ErrGone) {
 		t.Errorf("saying something in a closed room = %v, want gone", err)
 	}
-	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "late"); !errors.Is(err, ErrGone) {
+	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "late", false); !errors.Is(err, ErrGone) {
 		t.Errorf("inviting to a closed room = %v, want gone", err)
 	}
 	open := false
@@ -228,7 +228,7 @@ func TestARoomsTokenIsTheRoomsAlone(t *testing.T) {
 	st, p, project, at := accessFixture(t)
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
-	code, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder")
+	code, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestARoomsTokenIsListedWhileItsRoomIsActive(t *testing.T) {
 	st, p, _, at := accessFixture(t)
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
-	code, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder")
+	code, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,20 +347,20 @@ func TestNoTwoInARoomShareAName(t *testing.T) {
 	ctx := context.Background()
 	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
-	_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "judge")
+	_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "judge", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"judge", "Judge", p.Username} {
-		if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name); !errors.Is(err, ErrConflict) {
+		if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name, false); !errors.Is(err, ErrConflict) {
 			t.Errorf("a second %q = %v, want a conflict", name, err)
 		}
 	}
-	if _, _, err := st.CreateRoomInvite(ctx, p.ID, other.ID, "judge"); err != nil {
+	if _, _, err := st.CreateRoomInvite(ctx, p.ID, other.ID, "judge", false); err != nil {
 		t.Errorf("the same name in another room = %v", err)
 	}
 	st.RevokeToken(ctx, p.ID, inv.TokenID)
-	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "judge"); err != nil {
+	if _, _, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "judge", false); err != nil {
 		t.Errorf("the name once it is dropped = %v", err)
 	}
 }
@@ -558,7 +558,7 @@ func TestWhatARoomReachesFollowsItsGroups(t *testing.T) {
 	}
 
 	// Nor does its token, asked by itself, say everything.
-	_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder")
+	_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder", false)
 	if err != nil {
 		t.Fatal(err)
 	}

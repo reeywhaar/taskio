@@ -83,9 +83,12 @@ export type RoomInvite = {
   expires_at: number;
 };
 
-/** A link that lets an agent into the room, under the name given. */
-export const postRoomInvite = (id: string, name: string) =>
+/**
+ * A link that lets an agent into the room, under the name given. One of that name there already has it
+ * again, in place of the token it has, which stops working.
+ */
+export const postRoomInvite = (id: string, name: string, again = false) =>
   request<RoomInvite>(`/api/rooms/${id}/invites`, {
     method: "POST",
-    body: { name },
+    body: { name, again },
   });

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1118,6 +1119,105 @@ func TestTheRoomsSayWhichQuestionsAreUnanswered(t *testing.T) {
 	}
 	if got := waiting(); got != nil {
 		t.Errorf("once put aside = %v", got)
+	}
+}
+
+// Invited again, an agent is the one it was under a new token: its name, its place, what it asked and that
+// it is muted. Whoever held the old one is let go, and is known for one that was let in.
+func TestAnAgentInvitedAgainIsTheSameAgent(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	buf := logged(s)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	say, invites := "/api/rooms/"+room+"/messages", "/api/rooms/"+room+"/invites"
+	_, old := invite(t, s, c, room, "builder")
+	_, judge := invite(t, s, c, room, "judge")
+	agents := func() []map[string]any {
+		t.Helper()
+		var out []map[string]any
+		for _, each := range c.json(c.do("GET", "/api/tokens", ""))["tokens"].([]any) {
+			out = append(out, each.(map[string]any))
+		}
+		slices.SortFunc(out, func(a, b map[string]any) int { return strings.Compare(a["label"].(string), b["label"].(string)) })
+		return out
+	}
+	asked := old.json(old.do("POST", say, `{"body":"Merge it?\n[[answer: Yes]]\n[[answer: No]]","status":"merging"}`))["id"]
+	was := agents()[0]
+	c.do("PATCH", "/api/tokens/"+was["id"].(string), `{"muted":true}`)
+	changes := st.Changes()
+
+	got := make(chan *http.Response, 1)
+	go func() { got <- old.do("GET", say+"?wait=10", "") }()
+	time.Sleep(200 * time.Millisecond)
+	if r := c.do("POST", invites, `{"name":"Builder"}`); r.StatusCode != http.StatusConflict {
+		t.Fatalf("invited without again = %s, want 409", r.Status)
+	}
+	open := func(body string) (string, *agent) {
+		t.Helper()
+		url, _ := c.json(c.do("POST", invites, body))["url"].(string)
+		page := string(mustRead(newClient(t, s).do("GET", strings.TrimPrefix(url, "https://taskio.example.com"), "")))
+		return page, &agent{t: t, server: s, secret: regexp.MustCompile(`tk_[A-Za-z0-9_-]+`).FindString(page)}
+	}
+	page, back := open(`{"name":"Builder","again":true}`)
+	select {
+	case r := <-got:
+		if r.StatusCode != http.StatusUnauthorized {
+			t.Errorf("the read the old one was waiting on = %s, want 401", r.Status)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the old one is still waiting")
+	}
+	if r := old.do("GET", say, ""); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the old one reads = %s, want 401", r.Status)
+	}
+	if lines := warnings(buf); len(lines) != 0 {
+		t.Errorf("warnings = %q, want none", lines)
+	}
+	if !strings.Contains(page, "You are **builder** there") || !strings.Contains(page, "You were there before") {
+		t.Errorf("the page does not say who it is:\n%s", page[:900])
+	}
+
+	list := agents()
+	is := list[0]
+	if len(list) != 2 || is["label"] != "builder" || is["id"] == was["id"] || is["rotated_at"] == nil {
+		t.Fatalf("in the room = %v", list)
+	}
+	for _, kept := range []string{"created_at", "last_used_at"} {
+		if is[kept] != was[kept] {
+			t.Errorf("%s = %v, was %v", kept, is[kept], was[kept])
+		}
+	}
+	if is["muted_at"] == nil || is["status"] != "" {
+		t.Errorf("muted %v, doing %q", is["muted_at"], is["status"])
+	}
+	waiting := c.json(c.do("GET", "/api/rooms", ""))["rooms"].([]any)[0].(map[string]any)["questions"]
+	if q, _ := waiting.([]any); len(q) != 1 || q[0] != asked {
+		t.Errorf("unanswered = %v, want %v", waiting, asked)
+	}
+	if m := back.json(back.do("GET", say, "")); m["muted"] != true {
+		t.Errorf("the new one reads %v", m)
+	}
+	c.do("PATCH", "/api/tokens/"+is["id"].(string), `{"muted":false}`)
+	if m := back.json(back.do("POST", say, `{"body":"Back.","after":0}`)); m["author"] != "builder" || len(m["missed"].([]any)) != 0 {
+		t.Errorf("the new one says %v", m)
+	}
+	if r := judge.do("GET", say, ""); r.StatusCode != http.StatusOK {
+		t.Errorf("another one there reads = %s", r.Status)
+	}
+	if st.Changes() != changes {
+		t.Error("inviting again is a change a backup is sent for")
+	}
+
+	// One that never came has been nowhere, and the link it did not open in time shows nothing.
+	first := c.json(c.do("POST", invites, `{"name":"late","again":true}`))["url"].(string)
+	if page, _ := open(`{"name":"late","again":true}`); !strings.Contains(page, "You are **late** there") || strings.Contains(page, "there before") {
+		t.Errorf("one that never came:\n%s", page[:900])
+	}
+	if r := newClient(t, s).do("GET", strings.TrimPrefix(first, "https://taskio.example.com"), ""); r.StatusCode != http.StatusNotFound {
+		t.Errorf("its first link = %s, want 404", r.Status)
+	}
+	if r := judge.do("POST", invites, `{"name":"builder","again":true}`); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("an agent invites = %s, want 401", r.Status)
 	}
 }
 

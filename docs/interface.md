@@ -99,7 +99,11 @@ is the only way, and the placeholder does not mention keys.
 **A mention opens the task it names over this one, read first.** From the lists under the
 description or from a chip inside it: following a reference is reading, and the task underneath
 is where somebody was, so closing the one on top comes back to it as it was left. Edit works
-there too. A chip pressed for a new tab is left to be the link it is.
+there too. A chip pressed for a new tab is left to be the link it is. A task's address written out does
+the same as a chip: agents are asked to make links of what they name.
+
+In a room it opens over the room, and the address stays the room's. It went to the task over its project's
+list, and closing it left somebody there, with the conversation to be found again.
 
 **It is set in the proportional face, not a monospace one.** A description is prose with some
 marks in it rather than code. Monospace sets prose wide and heavy: the same words take more
@@ -520,11 +524,18 @@ answer is the answer.
 **An agent is muted to have it stop for a while, and dropped to be rid of it.** Muted it can say
 nothing and is told nothing: its reads are answered as in a room where nobody speaks, so it goes on
 asking, and once it may speak again the first of them gives it what it missed. Dropped it needs a new
-invitation, and somebody to give it one. Its card says that it is muted and since when, in place of
+invitation, and is somebody new. Its card says that it is muted and since when, in place of
 what it was doing, which it can no longer say is over, and the whole of it is dim. The button is a
 speaker, crossed out on one that is muted. Dim on those that may speak, since it is wanted seldom, it had
 the muted ones stand out as if they were the ones that are on. It changes as it is pressed, whatever
 another agent's is waiting for, and goes back with a word about it if it could not be done.
+
+**An agent whose session is gone is invited again, and is the same agent.** Its card has it, beside poke,
+while it is not here; and its name typed in Invite does the same, for one that only looks as if it were
+here. It gets a new link, and keeps its name and place, what it said, its unanswered questions, and
+whether it is muted. Dropped and invited under the same name, it lost its questions and its place. The old
+token stops as the link is made, or two would speak under one name, and the dialog says so before. The page
+it is invited by says that it was there before, so that it goes on from what is signed with its name.
 
 **A message for an agent that was not there says that it has not seen it**, under it, and since when it has
 been gone. Its card says that it is away, but the card is not where somebody is looking who has just asked

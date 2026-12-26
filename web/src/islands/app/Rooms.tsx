@@ -49,6 +49,7 @@ import { Preview } from "@app/islands/app/Preview";
 import { reaches, RoomAccessDialog } from "@app/islands/app/RoomAccess";
 import { Composer } from "@app/islands/app/RoomComposer";
 import { useTalk } from "@app/islands/app/talk";
+import { TaskDialog } from "@app/islands/app/TaskDialog";
 import { firstPicture } from "@app/islands/app/TaskRow";
 import type { Location } from "@app/islands/app/route";
 
@@ -73,8 +74,8 @@ export function Rooms({
         <RoomView
           key={location.route.id}
           id={location.route.id}
+          project={location.filters.project}
           onBack={() => go({ name: "rooms" })}
-          onTask={(id) => go({ name: "task", id })}
         />
       ) : (
         <RoomList onOpen={(id) => go({ name: "room", id })} />
@@ -384,22 +385,31 @@ function said(at: number): string {
 
 function RoomView({
   id,
+  project,
   onBack,
-  onTask,
 }: {
   id: string;
+  /** The project the rail is showing, by slug; empty is the default. */
+  project: string;
   onBack: () => void;
-  onTask: (id: string) => void;
 }) {
   const client = useQueryClient();
   const rooms = useQuery({ queryKey: qk.roomList, queryFn: getRooms });
   const room = rooms.data?.rooms.find((r) => r.id === id);
   const heard = useTalk(id);
   const messages = heard.messages;
-  const [inviting, setInviting] = useState(false);
+  /** The invitation's dialog: null when shut, and otherwise the name it opens with. */
+  const [inviting, setInviting] = useState<string | null>(null);
   const agents = useAgents(id);
   const [editing, setEditing] = useState(false);
   const [giving, setGiving] = useState(false);
+  /** The task open over the room, and the comment it was named by, if any. Not a place to go to: the
+   *  room is where somebody is, and what is said in it goes on under the task. */
+  const [peek, setPeek] = useState<{ id: string; comment?: number } | null>(
+    null,
+  );
+  const openTask = (task: string, comment?: number) =>
+    setPeek({ id: task, comment });
 
   const { status, remove, askRemove } = useChanges(id, room?.title, onBack);
 
@@ -679,9 +689,9 @@ function RoomView({
                           <Agents
                             room={id}
                             messages={talk}
-                            onInvite={() => {
+                            onInvite={(name) => {
                               close();
-                              setInviting(true);
+                              setInviting(name);
                             }}
                             onSay={say}
                             onMention={(name) => {
@@ -786,7 +796,7 @@ function RoomView({
           <Agents
             room={id}
             messages={talk}
-            onInvite={() => setInviting(true)}
+            onInvite={setInviting}
             onSay={say}
             onMention={mention}
             className="mt-1 flex-wrap gap-1.5 py-1 max-md:hidden @beside:col-span-2 @beside:row-start-3 @beside:-mx-2 @beside:min-h-0 @beside:flex-col @beside:flex-nowrap @beside:gap-2 @beside:overflow-y-auto @beside:px-2"
@@ -839,7 +849,7 @@ function RoomView({
                   find={find}
                   further={further}
                   go={go}
-                  onTask={onTask}
+                  onTask={openTask}
                   picked={picked}
                   unseen={room && !closed ? unseenBy(m, agents) : []}
                   onSay={room && !closed ? say : undefined}
@@ -867,7 +877,7 @@ function RoomView({
                     find={find}
                     further={further}
                     go={go}
-                    onTask={onTask}
+                    onTask={openTask}
                     onResend={() => outbox.resend(m)}
                     onDiscard={() => outbox.discard(m)}
                     onEdit={
@@ -920,8 +930,9 @@ function RoomView({
         <>
           <InviteDialog
             room={room}
-            open={inviting}
-            onClose={() => setInviting(false)}
+            agents={agents}
+            name={inviting}
+            onClose={() => setInviting(null)}
             onAccess={() => setGiving(true)}
           />
           {/* After the invitation, which it opens over. */}
@@ -942,6 +953,15 @@ function RoomView({
             }}
           />
         </>
+      ) : null}
+      {peek ? (
+        <TaskDialog
+          key={`${peek.id}#${peek.comment ?? ""}`}
+          id={peek.id}
+          toComment={peek.comment}
+          project={project}
+          onClose={() => setPeek(null)}
+        />
       ) : null}
     </div>
   );
@@ -977,11 +997,17 @@ function unanswered(agent: Token, messages: RoomMessage[]) {
   return answered ? undefined : poked.created_at;
 }
 
+/** What is said of an agent that nobody would answer for: see doing. */
+const NOT_HERE = ["away", "no answer", "not joined yet", "not back yet"];
+
 /** What an agent is doing, and since when: in words, and as a time to set beside them. */
 function doing(agent: Token, messages: RoomMessage[]): [string, number?] {
   // Over everything else: whatever it is doing, nothing of it is said here until it may speak.
   if (agent.muted_at) return ["muted", agent.muted_at];
   if (!agent.last_used_at) return ["not joined yet"];
+  // Invited again, and last heard from as whoever held the token before.
+  if (agent.rotated_at && agent.last_used_at <= agent.rotated_at)
+    return ["not back yet", agent.rotated_at];
   const poked = unanswered(agent, messages);
   // Over a status from before it, which says nothing about whether it is here now.
   if (poked) return [brief(poked) === "now" ? "poked" : "no answer", poked];
@@ -1051,7 +1077,8 @@ function Agents({
 }: {
   room: string;
   messages: RoomMessage[];
-  onInvite: () => void;
+  /** Opens the invitation, for an agent already here when it is given its name. */
+  onInvite: (name: string) => void;
   onSay: (body: string) => void;
   /** Puts an agent's name in the box, as one is spoken to. */
   onMention: (name: string) => void;
@@ -1071,6 +1098,7 @@ function Agents({
           key={agent.id}
           agent={agent}
           messages={messages}
+          onInvite={onInvite}
           onSay={onSay}
           onMention={onMention}
         />
@@ -1080,7 +1108,7 @@ function Agents({
         <button
           type="button"
           aria-haspopup="dialog"
-          onClick={onInvite}
+          onClick={() => onInvite("")}
           className="inline-flex h-7 items-center gap-1 rounded-full border-[1.5px] border-dashed border-line px-2.5 text-xs whitespace-nowrap text-muted hover:border-faint hover:text-fg card:h-8 card:w-full card:justify-center card:rounded-lg card:[corner-shape:squircle]!"
         >
           <PlusIcon strokeWidth={3} /> Invite agent
@@ -1099,11 +1127,13 @@ function Agents({
 function Agent({
   agent: known,
   messages,
+  onInvite,
   onSay,
   onMention,
 }: {
   agent: Token;
   messages: RoomMessage[];
+  onInvite: (name: string) => void;
   onSay: (body: string) => void;
   onMention: (name: string) => void;
 }) {
@@ -1176,7 +1206,7 @@ function Agent({
       </button>
       <span
         title={refused ? mute.error?.message : undefined}
-        className={`min-w-0 flex-1 truncate card:col-span-5 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal ${refused ? "text-accent" : ""}`}
+        className={`min-w-0 flex-1 truncate card:col-span-5 card:col-start-1 card:row-start-2 card:line-clamp-2 card:h-8 card:leading-4 card:break-words card:whitespace-normal ${refused ? "text-accent" : ""}`}
       >
         {words}
       </span>
@@ -1185,19 +1215,34 @@ function Agent({
           {brief(since)}
         </span>
       ) : null}
-      {/* Only on one that is away: the others say for themselves that they are here. Dim, and
-          beside the name in a card and after the time in a pill, where before it, it read as
+      {/* Only on one that is not here: the others say for themselves that they are. Dim, and in a
+          card on the second of the lines for what it is doing, which not being here never fills:
+          beside the name they cut it short. In a pill after the time, where before it, it read as
           "poke now". */}
-      {words === "away" ? (
-        <button
-          type="button"
-          aria-label={`Poke ${agent.label}`}
-          title="Ask whether it is here"
-          onClick={() => onSay(poke(agent.label))}
-          className="shrink-0 pl-1 text-faint opacity-70 hover:text-fg hover:opacity-100 disabled:opacity-50 card:col-start-2 card:row-start-1 card:justify-self-start card:pl-0"
-        >
-          poke
-        </button>
+      {NOT_HERE.includes(words) ? (
+        <span className="flex shrink-0 gap-2 pl-1 text-faint card:col-span-5 card:col-start-1 card:row-start-2 card:self-end card:justify-self-start card:pl-0 card:leading-4 *:opacity-70 *:hover:text-fg *:hover:opacity-100">
+          {words === "away" ? (
+            <button
+              type="button"
+              aria-label={`Poke ${agent.label}`}
+              title="Ask whether it is here"
+              onClick={() => onSay(poke(agent.label))}
+            >
+              poke
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label={`Reinvite ${agent.label}`}
+            aria-haspopup="dialog"
+            title="Make a new link for it"
+            onClick={() => onInvite(agent.label)}
+            // A pill has room for one of the two, and is poked first.
+            className={words === "away" ? "hidden card:block" : undefined}
+          >
+            reinvite
+          </button>
+        </span>
       ) : null}
       {/* Beside Drop in a card, and away from it at the other end of a pill. */}
       <button
@@ -1326,7 +1371,7 @@ function Message({
   /** Whether one that is not found may be further up than what is loaded. */
   further: (id: number) => boolean;
   go: (id: number) => void;
-  onTask: (id: string) => void;
+  onTask: (id: string, comment?: number) => void;
   /** Which of a message's answers the account gave it. */
   picked: (to: number, answers: string[]) => string | undefined;
   /** Which of those it is for are gone and have not seen it. */
@@ -1393,7 +1438,7 @@ function Message({
       {text.trim() ? (
         <Preview
           source={text}
-          onMention={(id) => onTask(id)}
+          onMention={onTask}
           messages={{ has: (id) => !!find(id) || further(id), show: go }}
         />
       ) : null}
@@ -1445,7 +1490,7 @@ function OnItsWay({
   find: (id: number) => RoomMessage | undefined;
   further: (id: number) => boolean;
   go: (id: number) => void;
-  onTask: (id: string) => void;
+  onTask: (id: string, comment?: number) => void;
   onResend: () => void;
   /** Left out where there is no box to put it in. */
   onEdit?: () => void;
@@ -1470,7 +1515,7 @@ function OnItsWay({
       {text.trim() ? (
         <Preview
           source={text}
-          onMention={(id) => onTask(id)}
+          onMention={onTask}
           messages={{ has: (id) => !!find(id) || further(id), show: go }}
         />
       ) : null}
@@ -1563,15 +1608,21 @@ const clock = (at: number) =>
  * An agent let into the room: named, then handed a link like agent access's, whose token reaches
  * this room and nothing else. Five minutes to open the link, and a token that works while the room
  * is active: closing it ends what it was made for, and lets everybody go.
+ *
+ * Given the name of one already here, it is that one invited again, wherever the name came from: its
+ * card, for one that is gone, or typed, for one that only looks as if it were here.
  */
 function InviteDialog({
   room,
-  open,
+  agents,
+  name: given,
   onClose,
   onAccess,
 }: {
   room: Room;
-  open: boolean;
+  agents: Token[];
+  /** The name it opens with, or null while it is shut. */
+  name: string | null;
   onClose: () => void;
   /** Opens what the room reaches of the tasks. */
   onAccess: () => void;
@@ -1581,14 +1632,19 @@ function InviteDialog({
   const [link, setLink] = useState<RoomInvite | null>(null);
   const [copied, setCopied] = useState(false);
   const form = useId();
+  const open = given !== null;
   useEffect(() => {
-    if (!open) return;
-    setName("");
+    if (given === null) return;
+    setName(given);
     setLink(null);
     setCopied(false);
-  }, [open]);
+    make.reset();
+    // As it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given]);
+  const here = agents.find((agent) => same(agent.label, name.trim()));
   const make = useMutation({
-    mutationFn: () => postRoomInvite(room.id, name),
+    mutationFn: () => postRoomInvite(room.id, name.trim(), !!here),
     onSuccess: (made) => {
       setLink(made);
       void client.invalidateQueries({ queryKey: qk.tokens });
@@ -1629,7 +1685,7 @@ function InviteDialog({
               variant="solid"
               disabled={!name.trim() || make.isPending}
             >
-              Invite
+              {here ? "Reinvite" : "Invite"}
             </Button>
           </>
         )
@@ -1673,13 +1729,20 @@ function InviteDialog({
         >
           <Field label="Name in the room">
             <TextField
-              data-autofocus
+              // Not when it is filled in already: on a phone the keyboard covers what is said below.
+              data-autofocus={given ? undefined : true}
               className="w-full"
               value={name}
               maxLength={64}
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
+          {here ? (
+            <p className="mt-3 text-sm">
+              <b>{here.label}</b> is in this room already. A new link lets it
+              back in as it was, and its old token stops working.
+            </p>
+          ) : null}
           {/* Before it is let in, which is when it matters what it will find. The room's and not this
               agent's, and said so: everybody in it has the same. */}
           <p className="mt-3 text-sm text-muted">
