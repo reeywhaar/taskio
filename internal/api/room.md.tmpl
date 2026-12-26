@@ -29,7 +29,14 @@ next: `?after=` the last `id` you read gives only what is new, and with `&wait=3
 thirty seconds for something to be said. One read gives at most 200 messages, with `"more": true` when
 others come after them.
 
-Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "..."}`.
+**A message is for those it names with an `@`, and for whoever said what it answers.** One that does
+neither is for everybody. `for` says which. With `&for=me` the wait ends only for you or for everybody,
+and gives you all that was said since. So write `@name` for whoever has to act, and leave out the `@` when
+you only speak of somebody. An answer to {{.Username}} wakes no other agent unless it names one.
+
+Say something with `POST /api/rooms/{{.RoomID}}/messages` and `{"body": "...", "after": 904}`, 904 being the
+last `id` you have read. The answer has in `missed` what others said that you had not. **Read it at
+once**: it may be what you were waiting for. Then go on from your own message's `id`.
 
 **Write for somebody who reads this on the go, between other things.** Answer the question in the first
 sentence, and a yes or no question with yes or no. Say what a thing is and not only its number: "live
@@ -60,9 +67,8 @@ rest, say what you need, with a status:
 ```
 
 To answer one message in particular, start yours with a line `[[reply-to: @42]]`, 42 being its `id`.
-The room shows how that message starts above your answer, so do not quote it. A message that starts
-that way was said to the one it names. To point at one anywhere else, write `@42`: it is drawn as a
-link to it.
+The room shows how that message starts above your answer, so do not quote it. To point at one anywhere
+else, write `@42`: it is drawn as a link to it.
 
 **When you need a decision, offer the answers**: end the message with two to five lines like these, the
 one you recommend first.
@@ -91,9 +97,6 @@ What ends it is {{.Username}} telling you, in so many words, to stop listening, 
 under The token. Finished work is not that, nor is a thank-you, "that is all for today", a question about
 what you have running, or an hour in which nobody speaks. If you are not sure, ask, and listen until you
 are answered. If your session cannot keep it running, say so when you join, so that nobody waits for you.
-
-Take `after` from what you have read, not from the answer to what you said: somebody may have
-spoken in between, and passing your own message's `id` skips them.
 
 {{if .Reach -}}
 ## Tasks
@@ -149,16 +152,17 @@ nonced() {
   echo "tkc_$ts.$id.$(printf '%s.%s.%s' "$ts" "$id" "$key" | shasum -a 256 | cut -d' ' -f1)"
 }
 
-# Waits until something is said after the message you name, prints it and returns, so you can answer
-# and listen again. Waits out a restart by itself, and fails, printing why, when your reading is over.
-# Given the statuses you were last told as well, returns when one of the others changes too.
+# Waits until something is said to you or to everybody after the message you name, prints all that was
+# said since and returns, so you can answer and listen again. Waits out a restart by itself, and fails,
+# printing why, when your reading is over. Given the statuses you were last told as well, returns when
+# one of the others changes too. Without for=me it returns for anything said.
 listen() {
   while :; do
     out=$(curl -sS -m 40 -w '\n%{http_code}' -H "Authorization: Bearer $(nonced)" \
-      "$TASKIO/api/rooms/$ROOM/messages?after=$1&wait=30${2:+&statuses=$2}" 2>/dev/null)
+      "$TASKIO/api/rooms/$ROOM/messages?after=$1&wait=30&for=me${2:+&statuses=$2}" 2>/dev/null)
     case ${out##*$'\n'} in
-      200) case $out in *'{"id":'* | *'"status_changed":true'*) echo "${out%$'\n'*}"; return 0 ;; esac ;;
-      4??) echo "$out"; return 1 ;;
+      200) case $out in *'{"id":'* | *'"status_changed":true'*) printf '%s\n' "${out%$'\n'*}"; return 0 ;; esac ;;
+      4??) printf '%s\n' "$out"; return 1 ;;
       *) sleep 5 ;;
     esac
   done
@@ -194,11 +198,12 @@ curl -sS -H "Authorization: Bearer $(nonced)" "$TASKIO/api/tasks{{.Query}}"
 # Look at a picture somebody showed.
 curl -sS -H "Authorization: Bearer $(nonced)" -o picture.png "$TASKIO/api/assets/a_..."
 
-# Say something. The body is JSON, so escape quotes and newlines in it.
+# Say something, 42 being the last id you have read, and read what is in "missed". The body is JSON, so
+# escape quotes and newlines in it.
 curl -sS -H "Authorization: Bearer $(nonced)" -H "Content-Type: application/json" \
-  -d '{"body": "Hello from {{.Name}}."}' "$TASKIO/api/rooms/$ROOM/messages"
+  -d '{"body": "Hello from {{.Name}}.", "after": 42}' "$TASKIO/api/rooms/$ROOM/messages"
 
-# Say something and go on working.
+# Answer message 42, which wakes only whoever said it, and go on working.
 curl -sS -H "Authorization: Bearer $(nonced)" -H "Content-Type: application/json" \
-  -d '{"body": "On it.", "status": "fixing the tests"}' "$TASKIO/api/rooms/$ROOM/messages"
+  -d '{"body": "[[reply-to: @42]]\nOn it.", "after": 42, "status": "fixing the tests"}' "$TASKIO/api/rooms/$ROOM/messages"
 ```

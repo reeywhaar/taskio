@@ -76,6 +76,8 @@ type RoomMessage struct {
 	CreatedAt time.Time
 	// Key is what whoever said it calls it, or empty.
 	Key string
+	// For is who it is for, by name, and empty when that is everybody.
+	For []string
 }
 
 // RoomPost is something to be said in a room.
@@ -361,7 +363,7 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID string,
 	if err != nil {
 		return nil, err
 	}
-	if said, err := s.saidAs(ctx, roomID, post.TokenID, post.Key); said != nil || err != nil {
+	if said, err := s.saidAs(ctx, principalID, roomID, post.TokenID, post.Key); said != nil || err != nil {
 		return said, err
 	}
 	if r.Closed() {
@@ -383,6 +385,10 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID string,
 		Body:      body,
 		CreatedAt: s.Now().UTC().Truncate(time.Second),
 		Key:       post.Key,
+	}
+	// Before it is said, so nothing that fails after can have it said twice.
+	if err := s.address(ctx, principalID, roomID, m); err != nil {
+		return nil, err
 	}
 	var tok, key any
 	if m.TokenID != "" {
@@ -406,7 +412,7 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID string,
 	if n, _ := res.RowsAffected(); n == 0 {
 		// Said by the same request sent again, since this one looked.
 		tx.Rollback()
-		return s.saidAs(ctx, roomID, post.TokenID, post.Key)
+		return s.saidAs(ctx, principalID, roomID, post.TokenID, post.Key)
 	}
 	if m.ID, err = res.LastInsertId(); err != nil {
 		return nil, err
@@ -446,7 +452,7 @@ func (s *Store) PostRoomMessage(ctx context.Context, principalID, roomID string,
 }
 
 // saidAs is what a sender said in a room under a key, or nil when there is none, or no key.
-func (s *Store) saidAs(ctx context.Context, roomID, tokenID, key string) (*RoomMessage, error) {
+func (s *Store) saidAs(ctx context.Context, principalID, roomID, tokenID, key string) (*RoomMessage, error) {
 	if key == "" {
 		return nil, nil
 	}
@@ -459,7 +465,7 @@ func (s *Store) saidAs(ctx context.Context, roomID, tokenID, key string) (*RoomM
 	if err != nil {
 		return nil, fmt.Errorf("room message: %w", err)
 	}
-	return m, nil
+	return m, s.address(ctx, principalID, roomID, m)
 }
 
 const roomMessageColumns = `id, room_id, author, COALESCE(token_id, ''), body, created_at, COALESCE(key, '')`
@@ -580,6 +586,13 @@ func (s *Store) RoomMessages(ctx context.Context, principalID, roomID string, af
 	return s.roomMessages(ctx, principalID, roomID, `id > ? ORDER BY id LIMIT ?`, after, limit)
 }
 
+// RoomMessagesMissed returns what others said after a message and before m, oldest first: what
+// whoever said m had not read when it did.
+func (s *Store) RoomMessagesMissed(ctx context.Context, principalID, roomID string, after int64, m *RoomMessage) ([]*RoomMessage, error) {
+	return s.roomMessages(ctx, principalID, roomID,
+		`id > ? AND id < ? AND COALESCE(token_id, '') <> ? ORDER BY id`, after, m.ID, m.TokenID)
+}
+
 // RoomMessagesBefore is the last of what was said in a room before the message numbered before,
 // oldest first, at most limit of them. Before 0 it is the last of everything.
 func (s *Store) RoomMessagesBefore(ctx context.Context, principalID, roomID string, before int64, limit int) ([]*RoomMessage, error) {
@@ -610,7 +623,10 @@ func (s *Store) roomMessages(ctx context.Context, principalID, roomID, which str
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, s.address(ctx, principalID, roomID, out...)
 }
 
 // SweepRooms drops messages a week old, rooms a week closed, and what is left of ones deleted a day

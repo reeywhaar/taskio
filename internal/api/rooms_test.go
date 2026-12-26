@@ -43,7 +43,7 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 	other, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Elsewhere"}`))["id"].(string)
 
 	page, a := invite(t, s, c, room, "builder")
-	for _, want := range []string{"**Planning**", "**builder**", "`" + room + "`", "wait=30", "410 room_closed"} {
+	for _, want := range []string{"**Planning**", "**builder**", "`" + room + "`", "wait=30&for=me", "410 room_closed"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not say %q", want)
 		}
@@ -923,5 +923,161 @@ func TestARoomsAgentOpensWhatItsTasksShow(t *testing.T) {
 	}
 	if got := open(far); got != http.StatusNotFound {
 		t.Errorf("a picture in a task it does not reach = %d, want 404", got)
+	}
+}
+
+// ids lists the messages in an answer, by number.
+func ids(list any) []int64 {
+	out := []int64{}
+	for _, m := range list.([]any) {
+		out = append(out, int64(m.(map[string]any)["id"].(float64)))
+	}
+	return out
+}
+
+// With for=me an agent's wait goes on through what the others say to each other, and once something
+// is for it, or for everybody, it is given all of it.
+func TestAWaitForMeEndsForMeOrForEverybody(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	_, b := invite(t, s, c, room, "judge")
+	say := "/api/rooms/" + room + "/messages"
+	id := func(m map[string]any) int64 { return int64(m["id"].(float64)) }
+
+	for _, tc := range []struct{ name, last string }{
+		{"to it", `{"body":"@builder, go ahead."}`},
+		{"to everybody", `{"body":"Lunch."}`},
+		{"in answer to it", ""},
+	} {
+		// Its own, which is for everybody and does not wake it.
+		own := id(a.json(a.do("POST", say, `{"body":"Here."}`)))
+		at := strconv.FormatInt(own-1, 10)
+		if tc.last == "" {
+			tc.last = `{"body":"[[reply-to: @` + strconv.FormatInt(own, 10) + `]]\nGood."}`
+		}
+		got := make(chan map[string]any, 1)
+		go func() { got <- a.json(a.do("GET", say+"?after="+at+"&wait=10&for=me", "")) }()
+		time.Sleep(100 * time.Millisecond)
+		c.do("POST", say, `{"body":"@judge, look at this."}`)
+		b.do("POST", say, `{"body":"@misha, looking."}`)
+		select {
+		case m := <-got:
+			t.Fatalf("%s: woken by what the others say to each other: %v", tc.name, m)
+		case <-time.After(300 * time.Millisecond):
+		}
+		last := id(c.json(c.do("POST", say, tc.last)))
+		select {
+		case m := <-got:
+			if list := ids(m["messages"]); len(list) != 4 || list[0] != own || list[3] != last {
+				t.Errorf("%s: given %v, want the four from %d to %d", tc.name, list, own, last)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: not woken", tc.name)
+		}
+	}
+
+	// At the end of its wait it is told of nothing, so it asks after the same one again.
+	at := strconv.FormatInt(id(c.json(c.do("POST", say, `{"body":"Now."}`))), 10)
+	c.do("POST", say, `{"body":"@judge, and this."}`)
+	if m := a.json(a.do("GET", say+"?after="+at+"&for=me", "")); len(ids(m["messages"])) != 0 {
+		t.Errorf("what is for another = %v", m)
+	}
+	m := a.json(a.do("GET", say+"?after="+at, ""))["messages"].([]any)
+	if len(m) != 1 || m[0].(map[string]any)["for"].([]any)[0] != "judge" {
+		t.Errorf("without for = %v, want the one for judge", m)
+	}
+	// Another's status still ends it, for one that asks, with what was said since.
+	if m := a.json(a.do("GET", say+"?after="+at+"&for=me&statuses=", "")); len(ids(m["messages"])) != 1 || m["status_changed"] != true {
+		t.Errorf("once a status changed = %v", m)
+	}
+
+	for _, q := range []string{"?for=judge", "?for=", "?before=&for=me"} {
+		if r := a.do("GET", say+q, ""); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("GET %s = %s, want 400", q, r.Status)
+		}
+	}
+	if r := c.do("GET", say+"?for=me", ""); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("the account asking for=me = %s, want 400", r.Status)
+	}
+}
+
+// More than one read holds is given whomever it is for: what is for this one may be past the end.
+func TestAWaitForMeIsAnsweredWhenThereIsMoreThanAReadHolds(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	invite(t, s, c, room, "judge")
+	say := "/api/rooms/" + room + "/messages"
+	for range roomReadMax {
+		c.do("POST", say, `{"body":"@judge, again."}`)
+	}
+	if m := a.json(a.do("GET", say+"?for=me", "")); len(ids(m["messages"])) != 0 || m["more"] != nil {
+		t.Errorf("as many as a read holds = %d, more %v", len(ids(m["messages"])), m["more"])
+	}
+	c.do("POST", say, `{"body":"@judge, once more."}`)
+	c.do("POST", say, `{"body":"@builder, you."}`)
+	m := a.json(a.do("GET", say+"?for=me", ""))
+	list := ids(m["messages"])
+	if len(list) != roomReadMax || m["more"] != true {
+		t.Fatalf("more than it holds = %d, more %v", len(list), m["more"])
+	}
+	next := a.json(a.do("GET", say+"?for=me&after="+strconv.FormatInt(list[len(list)-1], 10), ""))
+	if len(ids(next["messages"])) != 2 {
+		t.Errorf("after those = %v", next)
+	}
+}
+
+// What was said between what a sender had read and what it says comes with the answer.
+func TestSayingSomethingTellsWhatWasMissed(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	invite(t, s, c, room, "judge")
+	say := "/api/rooms/" + room + "/messages"
+	asked := ids([]any{a.json(a.do("POST", say, `{"body":"Commit?"}`))})[0]
+	at := strconv.FormatInt(asked, 10)
+	c.do("POST", say, `{"body":"Screenshots first."}`)
+	c.do("POST", say, `{"body":"@judge, and you?"}`)
+
+	post := `{"body":"Also, this.","key":"k","after":` + at + `}`
+	m := a.json(a.do("POST", say, post))
+	missed := m["missed"].([]any)
+	if got := ids(missed); len(got) != 2 || got[0] != asked+1 || got[1] != asked+2 {
+		t.Fatalf("missed = %v, want the two after %d", missed, asked)
+	}
+	if first := missed[0].(map[string]any); first["body"] != "Screenshots first." || first["for"] != nil {
+		t.Errorf("the first missed = %v", first)
+	}
+	if second := missed[1].(map[string]any); second["for"].([]any)[0] != "judge" {
+		t.Errorf("the second missed = %v", second)
+	}
+
+	// Sent again after its answer was lost, it is told the same, and not what was said since.
+	c.do("POST", say, `{"body":"Later."}`)
+	again := a.json(a.do("POST", say, post))
+	if again["id"] != m["id"] || len(ids(again["missed"])) != 2 {
+		t.Errorf("sent again = %v", again)
+	}
+
+	// Nothing missed is an empty list, its own left out of it; not asked, there is none.
+	own := ids([]any{a.json(a.do("POST", say, `{"body":"One."}`))})[0]
+	m = a.json(a.do("POST", say, `{"body":"Two.","after":`+strconv.FormatInt(own-1, 10)+`}`))
+	if list, ok := m["missed"].([]any); !ok || len(list) != 0 {
+		t.Errorf("nothing missed = %v", m["missed"])
+	}
+	if m := a.json(a.do("POST", say, `{"body":"Three."}`)); m["missed"] != nil {
+		t.Errorf("not asked = %v", m["missed"])
+	}
+	for _, after := range []string{"-1", `"x"`} {
+		if r := a.do("POST", say, `{"body":"Four.","after":`+after+`}`); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("after %s = %s, want 400", after, r.Status)
+		}
+	}
+	if list := c.json(c.do("GET", say, ""))["messages"].([]any); list[len(list)-1].(map[string]any)["body"] != "Three." {
+		t.Errorf("a refused one was said: %v", list[len(list)-1])
 	}
 }

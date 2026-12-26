@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -123,6 +124,8 @@ type roomMessageBody struct {
 	CreatedAt int64  `json:"created_at"`
 	// Key is what the reader called it when it said it, and left out for anybody else.
 	Key string `json:"key,omitempty"`
+	// For is who it is for, by name, and left out when that is everybody.
+	For []string `json:"for,omitempty"`
 }
 
 // renderRoomMessage is a message as a reader sees it, by the token it reads with, or empty for the
@@ -134,6 +137,7 @@ func renderRoomMessage(m *store.RoomMessage, reader string) roomMessageBody {
 		Agent:     m.TokenID != "",
 		Body:      m.Body,
 		CreatedAt: m.CreatedAt.Unix(),
+		For:       m.For,
 	}
 	if m.TokenID == reader {
 		b.Key = m.Key
@@ -301,6 +305,9 @@ An agent is told with each answer what the others are doing, and a wait does not
 every one of them would be woken by each status, and one it set in turn would wake the rest. One that
 is waiting on another asks with ?statuses=, the mark it was last given, and is answered once it is out
 of date. A mark rather than a yes, or what changed between two reads would be missed.
+
+With ?for=me what others say to each other does not end an agent's wait either. It is given with the
+next that does, so nothing is skipped.
 */
 func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -317,8 +324,13 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if back && (q.Has("after") || q.Has("wait") || q.Has("statuses")) {
-		refuse(w, http.StatusBadRequest, CodeInvalid, "before goes back, so after, wait and statuses do not go with it.")
+	if back && (q.Has("after") || q.Has("wait") || q.Has("statuses") || q.Has("for")) {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "before goes back, so after, wait, statuses and for do not go with it.")
+		return
+	}
+	forMe := q.Has("for")
+	if forMe && (q.Get("for") != "me" || tokenOf(r) == nil) {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "for is only ever me, and an agent's to ask.")
 		return
 	}
 	var wait time.Duration
@@ -376,6 +388,11 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 			}
 			statuses = statusesOf(agents, reader)
 			turned = q.Has("statuses") && q.Get("statuses") != statuses
+		}
+		// All of it or none: what was said to others goes with what is for this one, which may be about
+		// it. Cut short it is given whatever it is, since what is for this one may be past the cut.
+		if forMe && !turned && len(list) <= roomReadMax && !saidTo(list, tokenOf(r)) {
+			list = nil
 		}
 		if len(list) > 0 || turned || wait == 0 {
 			// The one over is the oldest going back, and the newest going on.
@@ -451,6 +468,13 @@ func (s *Server) listRoomMessages(w http.ResponseWriter, r *http.Request) {
 
 func isMuted(tok *store.Token) bool { return tok != nil && tok.MutedAt != nil }
 
+// saidTo is whether another said any of these to this agent, or to everybody.
+func saidTo(list []*store.RoomMessage, tok *store.Token) bool {
+	return slices.ContainsFunc(list, func(m *store.RoomMessage) bool {
+		return m.TokenID != tok.ID && (len(m.For) == 0 || slices.Contains(m.For, tok.Label))
+	})
+}
+
 // mayTalk reports whether an agent may say something, and answers the request when it is muted. Not
 // a refusal a ban counts: its token is a good one, and it is to go on asking.
 func (s *Server) mayTalk(w http.ResponseWriter, tok *store.Token) bool {
@@ -468,6 +492,15 @@ type roomMessageRequest struct {
 	Status string `json:"status"`
 	// Key is the sender's own name for it. Sent again under the same one, it is said once.
 	Key string `json:"key"`
+	// After is the last message the sender has read, to be given what was said since.
+	After *int64 `json:"after"`
+}
+
+type roomSaidBody struct {
+	roomMessageBody
+	// Missed is what others said before it that the sender had not read, and left out when it did not
+	// say what it had.
+	Missed []roomMessageBody `json:"missed,omitzero"`
 }
 
 // postRoomMessage says something in a room, as the account or as the agent whose invitation's
@@ -475,6 +508,10 @@ type roomMessageRequest struct {
 func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
 	var req roomMessageRequest
 	if !decode(w, r, &req) {
+		return
+	}
+	if req.After != nil && *req.After < 0 {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "after is a message's id, a whole number.")
 		return
 	}
 	author, tokenID := principalOf(r).Username, ""
@@ -494,7 +531,19 @@ func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
 		s.roomFail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, renderRoomMessage(m, tokenID))
+	body := roomSaidBody{roomMessageBody: renderRoomMessage(m, tokenID)}
+	if req.After != nil {
+		missed, err := s.store.RoomMessagesMissed(r.Context(), principalOf(r).ID, m.RoomID, *req.After, m)
+		if err != nil {
+			s.roomFail(w, r, err)
+			return
+		}
+		body.Missed = make([]roomMessageBody, 0, len(missed))
+		for _, m := range missed {
+			body.Missed = append(body.Missed, renderRoomMessage(m, tokenID))
+		}
+	}
+	writeJSON(w, http.StatusCreated, body)
 }
 
 type statusRequest struct {

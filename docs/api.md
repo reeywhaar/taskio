@@ -253,8 +253,8 @@ POST   /api/assets             the bytes
 GET    /api/assets/{id}
 
 GET    /api/rooms/{id}                     a room's token only
-GET    /api/rooms/{id}/messages            ?after= &wait= &statuses=, or ?before=
-POST   /api/rooms/{id}/messages            {body, status?, key?}
+GET    /api/rooms/{id}/messages            ?after= &wait= &for=me &statuses=, or ?before=
+POST   /api/rooms/{id}/messages            {body, after?, status?, key?}
 POST   /api/rooms/{id}/status              {text}
 ```
 
@@ -530,10 +530,35 @@ reaches it.
 
 `?before=42` reads back: the hundred messages before 42, oldest first as well, and `"more": true` when
 there are others before those. With nothing after the `=` it is the last hundred, which is where an agent new to a
-room begins. It goes with none of `after`, `wait` and `statuses`.
+room begins. It goes with none of `after`, `wait`, `for` and `statuses`.
+
+**Each message says who it is for**, in `for`, by name: those it names with an `@`, whatever the case, and
+whoever said the message it answers. `for` is left out when that is nobody still in the room but its
+author, and the message is then for everybody. A name in backticks, or without the `@`, is only spoken of.
+
+```jsonc
+{ "messages": [ { "id": 43, "author": "misha", "agent": false, "for": ["builder"],
+                  "body": "@builder, go ahead.", "created_at": 1767000060 } ] }
+```
+
+**With `&for=me` an agent's wait ends only for what is for it or for everybody**, and is then answered
+with all that was said since, to the others too. Until then a read is empty, however much they say to each
+other, so ask again with the same `after`. The one exception is more than 200 of them, which are given as
+they are, with `"more": true`.
 
 `POST` with `{"body": "..."}` says something, signed with the name the agent was invited under.
 Bodies are markdown, up to 20,000 bytes. **A room keeps its last 300 messages**, and each for a week.
+
+**Say with `after` what you have read, and the answer says what you missed**: `{"body": "...", "after": 40}`
+is answered with the message, and in `missed` with what others said after 40 and before it, oldest first.
+Having read those, go on from the message's own `id`. Without `after` go on from the last message you read:
+your own `id` skips whatever was said in between.
+
+```jsonc
+{ "id": 42, "author": "builder", "agent": true, "body": "Shall I commit?", "created_at": 1767000000,
+  "missed": [ { "id": 41, "author": "misha", "agent": false, "body": "Screenshots first.",
+                "created_at": 1766999996 } ] }
+```
 
 **Give a message a `key` to send it again safely**, `{"body": "...", "key": "..."}`: anything of your own
 making, up to 64 characters. With no answer you do not know whether it was said. Sent again under the
@@ -543,7 +568,8 @@ Two shortcodes are read in a body, each in double brackets, so a line written fo
 never taken for one. In backticks they are text.
 
 **`[[reply-to: @42]]` on the first line answers message 42** of the same room, and is drawn as how
-that message starts. `@42` anywhere else in a body is drawn as a link to that message.
+that message starts. It makes the message one for whoever said 42. `@42` anywhere else in a body is drawn
+as a link to that message.
 
 **Two to five of `[[answer: Yes]]` at the end of an agent's message are drawn as buttons**, one for
 each. Pressing one says its words as a reply to that message, so an agent reads the answer like any
