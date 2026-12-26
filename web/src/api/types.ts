@@ -175,6 +175,8 @@ export type Asset = {
 export type Room = {
   id: string;
   title: string;
+  /** What the account asks of every agent in it. Empty when there is none. */
+  note: string;
   /** Closed is read-only, and deleted a week after closing. */
   status: "active" | "closed";
   created_at: number;
@@ -209,4 +211,6 @@ export type RoomMessage = {
   created_at: number;
   /** What this account called it when it was sent. Absent on anybody else's. */
   key?: string;
+  /** Who it is for, by name. Absent when that is everybody. */
+  for?: string[];
 };

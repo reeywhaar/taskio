@@ -56,8 +56,8 @@ func TestAMessageThatOffersAnswersIsAQuestion(t *testing.T) {
 func TestAQuestionWaitsUntilItIsSeenTo(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
 	tokens := map[string]string{}
 	for _, name := range []string{"builder", "judge"} {
 		_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name)

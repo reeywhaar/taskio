@@ -102,9 +102,12 @@ func naming(names []string) (*regexp.Regexp, error) {
 	return regexp.Compile(`(?i)(?:^|[^\pL\pN_@/])@(` + strings.Join(quoted, "|") + `)(?:$|[^\pL\pN_-]|-(?:$|[^\pL\pN_]))`)
 }
 
-// named returns the names said in text, which code only writes about.
+// quoted is a line said before, by somebody else or to somebody else.
+var quoted = regexp.MustCompile(`(?m)^ {0,3}>.*$`)
+
+// named returns the names said in text, which code only writes about and a quote only repeats.
 func named(said *regexp.Regexp, text string) []string {
-	text = inCode.ReplaceAllString(text, " ")
+	text = quoted.ReplaceAllString(inCode.ReplaceAllString(text, " "), "")
 	var out []string
 	for {
 		m := said.FindStringSubmatchIndex(text)

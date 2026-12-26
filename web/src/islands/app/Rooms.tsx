@@ -30,7 +30,7 @@ import { useConfirm } from "@app/components/Confirm";
 import { Dialog } from "@app/components/Dialog";
 import { Field } from "@app/components/Field";
 import { Menu, MenuItem } from "@app/components/Menu";
-import { TextField } from "@app/components/TextField";
+import { TextArea, TextField } from "@app/components/TextField";
 import {
   BackIcon,
   CheckIcon,
@@ -132,7 +132,7 @@ function RoomList({ onOpen }: { onOpen: (id: string) => void }) {
         )}
       </div>
 
-      <TitleDialog
+      <RoomDialog
         open={creating}
         onClose={() => setCreating(false)}
         onDone={(room) => {
@@ -252,31 +252,54 @@ function useChanges(id: string, title = "", onDeleted?: () => void) {
   return { status, remove, askRemove };
 }
 
-/** A room's title: for a new one, or given one, for that room in place of the title it has. */
-function TitleDialog({
+/** What says in the room that its note changed: quoted, or a name in it would make it a message for that
+ *  one alone. */
+const noteSaid = (note: string) =>
+  note
+    ? `The room's note changed:\n\n${note.replace(/^/gm, "> ")}`
+    : "The room's note was removed.";
+
+/**
+ * A room's title, and what is asked of every agent in it: for a new one, or given one, in place of what
+ * it has.
+ */
+function RoomDialog({
   room,
+  told = false,
   open,
   onClose,
   onDone,
 }: {
   room?: Room;
+  /** Whether there is somebody in it to be told that the note changed. */
+  told?: boolean;
   open: boolean;
   onClose: () => void;
-  onDone: (room: Room) => void;
+  onDone: (room: Room, noted: boolean) => void;
 }) {
   const client = useQueryClient();
   const [title, setTitle] = useState("");
+  const [note, setNote] = useState("");
+  // The note as this opened: by the time it is saved the room may have the new one.
+  const [had, setHad] = useState("");
+  const noted = note.trim() !== had;
   const form = useId();
   useEffect(() => {
-    if (open) setTitle(room?.title ?? "");
+    if (!open) return;
+    setTitle(room?.title ?? "");
+    setNote(room?.note ?? "");
+    setHad(room?.note ?? "");
     // As it opens: a title changed elsewhere meanwhile must not replace what is being typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const save = useMutation({
-    mutationFn: () => (room ? patchRoom(room.id, { title }) : postRoom(title)),
+    mutationFn: () => {
+      const body = noted ? { title, note } : { title };
+      return room ? patchRoom(room.id, body) : postRoom(body);
+    },
     onSuccess: (saved) => {
       void client.invalidateQueries({ queryKey: qk.rooms });
-      onDone(saved);
+      onDone(saved, noted);
     },
   });
 
@@ -284,7 +307,7 @@ function TitleDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title={room ? "Rename room" : "Create room"}
+      title={room ? "Edit room" : "Create room"}
       footer={
         <>
           <span className="flex-1" />
@@ -302,6 +325,7 @@ function TitleDialog({
     >
       <form
         id={form}
+        className="flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (title.trim()) save.mutate();
@@ -315,8 +339,31 @@ function TitleDialog({
             onChange={(e) => setTitle(e.target.value)}
           />
         </Field>
+        <Field
+          label="Note for the agents"
+          hint={
+            <p>
+              What you ask of every agent here, such as &ldquo;Every pull
+              request is a link&rdquo; or &ldquo;I push, you commit&rdquo;. The
+              invitation shows it, so it is said once and not to each of them.
+            </p>
+          }
+        >
+          <TextArea
+            className="w-full"
+            rows={5}
+            maxLength={4000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </Field>
+        {told && noted ? (
+          <p className="text-xs text-muted">
+            The agents already here will be told in the room.
+          </p>
+        ) : null}
         {save.isError ? (
-          <p className="mt-2 text-sm text-accent">{save.error.message}</p>
+          <p className="text-sm text-accent">{save.error.message}</p>
         ) : null}
       </form>
     </Dialog>
@@ -351,7 +398,7 @@ function RoomView({
   const messages = heard.messages;
   const [inviting, setInviting] = useState(false);
   const agents = useAgents(id);
-  const [renaming, setRenaming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [giving, setGiving] = useState(false);
 
   const { status, remove, askRemove } = useChanges(id, room?.title, onBack);
@@ -568,7 +615,7 @@ function RoomView({
     // and what is said has the whole height. The rail is on the left already. The middle one of
     // three, so it stands where every other page has its own once there is as much on its left.
     <div className="flex min-h-0 flex-1 flex-col @beside:grid @beside:grid-cols-[minmax(0,1fr)_minmax(0,48rem)_minmax(16rem,1fr)] @beside:grid-rows-[minmax(0,1fr)_auto]">
-      {/* One line, and the agents under it. Rename, Close and Delete stand on it where it is wide
+      {/* One line, and the agents under it. Edit, Close and Delete stand on it where it is wide
           enough. On a phone they were a second row for things wanted once in a room's life, so
           there they are in a menu.
 
@@ -604,9 +651,9 @@ function RoomView({
           {room ? (
             <button
               type="button"
-              aria-label="Rename"
-              title="Rename"
-              onClick={() => setRenaming(true)}
+              aria-label="Edit room"
+              title="Edit room"
+              onClick={() => setEditing(true)}
               // In the column it is level with the title's first line, which is 4px the taller.
               className="shrink-0 rounded-md p-1 text-faint hover:text-fg max-md:hidden @beside:mt-0.5 @beside:ml-1 @beside:self-start @beside:justify-self-start"
             >
@@ -666,10 +713,10 @@ function RoomView({
                       <MenuItem
                         onClick={() => {
                           close();
-                          setRenaming(true);
+                          setEditing(true);
                         }}
                       >
-                        Rename
+                        Edit
                       </MenuItem>
                       <MenuItem
                         disabled={status.isPending}
@@ -794,6 +841,7 @@ function RoomView({
                   go={go}
                   onTask={onTask}
                   picked={picked}
+                  unseen={room && !closed ? unseenBy(m, agents) : []}
                   onSay={room && !closed ? say : undefined}
                   onName={room && !closed ? mention : undefined}
                   onReply={
@@ -883,11 +931,15 @@ function RoomView({
             open={giving && !closed}
             onClose={() => setGiving(false)}
           />
-          <TitleDialog
+          <RoomDialog
             room={room}
-            open={renaming}
-            onClose={() => setRenaming(false)}
-            onDone={() => setRenaming(false)}
+            told={!closed && agents.length > 0}
+            open={editing}
+            onClose={() => setEditing(false)}
+            onDone={(saved, noted) => {
+              setEditing(false);
+              if (noted && !closed && agents.length) say(noteSaid(saved.note));
+            }}
           />
         </>
       ) : null}
@@ -940,6 +992,23 @@ function doing(agent: Token, messages: RoomMessage[]): [string, number?] {
   // that is not has left or is busy: said, since a time by itself says neither.
   const here = brief(agent.last_used_at) === "now";
   return [here ? "listening" : "away", agent.last_used_at];
+}
+
+/**
+ * Whom the account said something to that was not there and has not been since, by when it last asked for
+ * anything. One following the room asks twice a minute, so one last heard from within a minute of the
+ * message may have been given it by a read it was waiting on. One with a status is at work, and reads
+ * it after.
+ */
+function unseenBy(message: RoomMessage, agents: Token[]): Token[] {
+  if (message.agent || !message.for) return [];
+  return agents.filter(
+    (agent) =>
+      message.for!.includes(agent.label) &&
+      !agent.status &&
+      !agent.muted_at &&
+      (agent.last_used_at ?? 0) < message.created_at - 60,
+  );
 }
 
 /** An answer typed is the answer pressed, whichever case it was typed in. */
@@ -1245,6 +1314,7 @@ function Message({
   go,
   onTask,
   picked,
+  unseen,
   onSay,
   onName,
   onReply,
@@ -1259,6 +1329,8 @@ function Message({
   onTask: (id: string) => void;
   /** Which of a message's answers the account gave it. */
   picked: (to: number, answers: string[]) => string | undefined;
+  /** Which of those it is for are gone and have not seen it. */
+  unseen: Token[];
   /** Says one of the answers it offers. Left out where nothing more can be said. */
   onSay?: (body: string) => void;
   /** Puts the name of the agent that said it in the box. Left out where nothing more can be said. */
@@ -1339,6 +1411,13 @@ function Message({
           onDismiss={onDismiss}
         />
       ) : null}
+      {unseen.map((agent) => (
+        <p key={agent.id} className="mt-1.5 text-xs text-warn">
+          {agent.last_used_at
+            ? `${agent.label} has not seen this. Last here ${ago(agent.last_used_at)}.`
+            : `${agent.label} has not joined yet.`}
+        </p>
+      ))}
     </li>
   );
 }

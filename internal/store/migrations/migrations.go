@@ -54,6 +54,7 @@ var all = []Migration{
 	messageKey,
 	roomAccess,
 	questionDismissed,
+	roomNote,
 }
 
 // exec runs a statement block as one migration.

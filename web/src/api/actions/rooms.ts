@@ -6,8 +6,8 @@ export const getRooms = () => request<{ rooms: Room[] }>("/api/rooms");
 
 export const getRoom = (id: string) => request<Room>(`/api/rooms/${id}`);
 
-export const postRoom = (title: string) =>
-  request<Room>("/api/rooms", { method: "POST", body: { title } });
+export const postRoom = (body: { title: string; note?: string }) =>
+  request<Room>("/api/rooms", { method: "POST", body });
 
 /** One thing for a room to reach: a project by its slug, or a group by its id. */
 export type RoomAccessPick = { project?: string; group?: string };
@@ -16,6 +16,7 @@ export const patchRoom = (
   id: string,
   body: {
     title?: string;
+    note?: string;
     status?: Room["status"];
     /** All of what its agents are to reach of the tasks. */
     access?: RoomAccessPick[];

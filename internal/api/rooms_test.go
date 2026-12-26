@@ -1120,3 +1120,60 @@ func TestTheRoomsSayWhichQuestionsAreUnanswered(t *testing.T) {
 		t.Errorf("once put aside = %v", got)
 	}
 }
+
+// What the account asks of everybody in a room is in every invitation, and is there to be read again.
+func TestARoomsNoteIsInItsInvitation(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	made := c.json(c.do("POST", "/api/rooms", `{"title":"Planning","note":"Link every pull request."}`))
+	room, _ := made["id"].(string)
+	if made["note"] != "Link every pull request." {
+		t.Errorf("made with %v", made["note"])
+	}
+	page, a := invite(t, s, c, room, "builder")
+	if !strings.Contains(page, "## What misha asks of everybody here\n\nLink every pull request.\n\nThis may change") {
+		t.Errorf("the invitation has no note:\n%s", page)
+	}
+	c.do("PATCH", "/api/rooms/"+room, `{"note":""}`)
+	if got := a.json(a.do("GET", "/api/rooms/"+room, ""))["note"]; got != "" {
+		t.Errorf("the agent reads %v once it is gone", got)
+	}
+	if page, _ := invite(t, s, c, room, "judge"); strings.Contains(page, "asks of everybody") || strings.Contains(page, "week.\n\n\n") {
+		t.Errorf("an invitation to a room with none:\n%s", page)
+	}
+	if r := a.do("PATCH", "/api/rooms/"+room, `{"note":"Mine."}`); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("an agent writes it = %s, want 401", r.Status)
+	}
+}
+
+// Said to somebody who is not there, a message says so to whoever sends it.
+func TestSayingSomethingToOneThatIsAwaySaysSo(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	_, b := invite(t, s, c, room, "judge")
+	say := "/api/rooms/" + room + "/messages"
+	away := func(body string) []any {
+		t.Helper()
+		list, _ := a.json(a.do("POST", say, `{"body":"`+body+`"}`))["away"].([]any)
+		return list
+	}
+	if got := away("@judge, when?"); len(got) != 1 || got[0].(map[string]any)["name"] != "judge" || got[0].(map[string]any)["seen_at"] != nil {
+		t.Errorf("one that has not come = %v", got)
+	}
+	b.do("GET", say, "")
+	if got := away("@judge, when?"); got != nil {
+		t.Errorf("one that is here = %v", got)
+	}
+	seen := time.Now().Unix()
+	st.SetClock(func() time.Time { return time.Now().Add(2 * time.Minute) })
+	if got := away("@judge, when?"); len(got) != 1 || got[0].(map[string]any)["seen_at"].(float64) > float64(seen) {
+		t.Errorf("one that left = %v", got)
+	}
+	for _, body := range []string{"When?", "@misha, when?", "judge is late"} {
+		if got := away(body); got != nil {
+			t.Errorf("%q = %v, want nobody", body, got)
+		}
+	}
+}

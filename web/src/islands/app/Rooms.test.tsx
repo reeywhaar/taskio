@@ -74,7 +74,7 @@ vi.mock("@app/api/actions/rooms", () => ({
       });
     },
   ),
-  postRoom: vi.fn((title: string) =>
+  postRoom: vi.fn(({ title }: { title: string }) =>
     Promise.resolve({ ...room(PLANNING, title), title }),
   ),
   patchRoom: vi.fn(() => Promise.resolve({})),
@@ -94,6 +94,7 @@ vi.mock("@app/api/actions/rooms", () => ({
 const room = (id: string, title: string, closed = false): Room => ({
   id,
   title,
+  note: "",
   status: closed ? "closed" : "active",
   created_at: 1_800_000_000,
   closed_at: closed ? 1_800_000_100 : null,
@@ -153,6 +154,24 @@ const lit = () =>
 const topmost = () =>
   document.querySelector<HTMLElement>("[data-message]")?.dataset.message;
 const pill = (name: string) => screen.findByRole("button", { name });
+/** Gives the room a note in place of the one it has. */
+const writeNote = async (note: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "Edit room" }));
+  const box = screen.getByLabelText(
+    "Note for the agents",
+  ) as HTMLTextAreaElement;
+  expect(box.value).toBe("Link it.");
+  fireEvent.change(box, { target: { value: note } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+};
+/** The number of the message that was gone to. */
+const wentTo = () =>
+  document.querySelector<HTMLElement>(".flash")?.dataset.message;
+const dismiss = async () =>
+  fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+const oneQuestion = () =>
+  screen.queryByRole("button", { name: "1 unanswered question" });
 const pressSend = () =>
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -225,7 +244,9 @@ describe("Rooms", () => {
       target: { value: "Release" },
     });
     fireEvent.click(create);
-    await waitFor(() => expect(postRoom).toHaveBeenCalledWith("Release"));
+    await waitFor(() =>
+      expect(postRoom).toHaveBeenCalledWith({ title: "Release" }),
+    );
     await waitFor(() =>
       expect(onGo).toHaveBeenCalledWith(at({ name: "room", id: PLANNING })),
     );
@@ -364,12 +385,12 @@ describe("Rooms", () => {
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Access 0", "Rename", "Close", "Delete…"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    ).toEqual(["Access 0", "Edit", "Close", "Delete…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit room" }));
     const title = screen.getByLabelText("Title") as HTMLInputElement;
     expect(title.value).toBe("Planning");
     fireEvent.change(title, { target: { value: "Planning, spring" } });
@@ -380,6 +401,78 @@ describe("Rooms", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps a note for the agents, and says in the room that it changed", async () => {
+    const agent = (id: string, label: string) =>
+      ({ id, label, room: PLANNING, revoked_at: null }) as Token;
+    tokens = [agent("65a106afd2d3", "judge")];
+    rooms = [{ ...room(PLANNING, "Planning"), note: "Link it." }];
+    vi.mocked(patchRoom).mockImplementation((id, body) =>
+      Promise.resolve({ ...rooms[0]!, id, note: body.note?.trim() ?? "" }),
+    );
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await pill("Drop judge");
+    await writeNote("Link it.\n@judge pushes. ");
+    expect(patchRoom).toHaveBeenLastCalledWith(PLANNING, {
+      title: "Planning",
+      note: "Link it.\n@judge pushes. ",
+    });
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        [PLANNING, "The room's note changed:\n\n> Link it.\n> @judge pushes."],
+      ]),
+    );
+    // Taken away, that is said too; left as it was, nothing is.
+    await writeNote("");
+    await waitFor(() =>
+      expect(sent().at(-1)?.[1]).toBe("The room's note was removed."),
+    );
+    await writeNote("Link it.");
+    expect(patchRoom).toHaveBeenLastCalledWith(PLANNING, { title: "Planning" });
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("says under a message which of those it is for have not seen it", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const seen = (label: string, ago: number | null, more = {}) =>
+      ({
+        id: label,
+        label,
+        room: PLANNING,
+        revoked_at: null,
+        last_used_at: ago === null ? null : now - ago,
+        ...more,
+      }) as Token;
+    tokens = [
+      seen("gone", 2 * 86400),
+      seen("new", null),
+      seen("busy", 3600, { status: "building", status_at: now - 900 }),
+      seen("back", 5),
+      seen("near", 630),
+    ];
+    messages = [
+      {
+        ...say(1, "@gone @new @busy @back @near, look"),
+        author: "misha",
+        agent: false,
+        created_at: now - 600,
+        for: ["gone", "new", "busy", "back", "near"],
+      },
+      { ...say(2, "Anybody?"), author: "misha", agent: false, created_at: now },
+      { ...say(3, "@gone, and you?"), created_at: now, for: ["gone"] },
+    ];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByText("gone has not seen this. Last here 2 days ago.");
+    // As they were let in, which is the other way round from the list of tokens.
+    expect(screen.getAllByText(/has not/).map((p) => p.textContent)).toEqual([
+      "new has not joined yet.",
+      "gone has not seen this. Last here 2 days ago.",
+    ]);
   });
 
   it("puts a picture in the text, as a task does, and sends it once it is up", async () => {
@@ -626,14 +719,12 @@ describe("Rooms", () => {
     const count = await screen.findByRole("button", {
       name: "3 unanswered questions",
     });
-    const shown = () =>
-      document.querySelector<HTMLElement>(".flash")?.dataset.message;
     for (const n of ["3", "12", "18", "3"]) {
       document
         .querySelectorAll(".flash")
         .forEach((row) => row.classList.remove("flash"));
       fireEvent.click(count);
-      await waitFor(() => expect(shown()).toBe(n));
+      await waitFor(() => expect(wentTo()).toBe(n));
     }
     // Answered, it is one fewer at once, whenever the server says so.
     vi.mocked(postRoomMessage).mockReturnValue(new Promise(() => {}));
@@ -662,26 +753,22 @@ describe("Rooms", () => {
     mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
     );
-    const press = async () =>
-      fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
-    const count = () =>
-      screen.queryByRole("button", { name: "1 unanswered question" });
 
-    await press();
-    await waitFor(() => expect(count()).toBeNull());
+    await dismiss();
+    await waitFor(() => expect(oneQuestion()).toBeNull());
     expect(postQuestionDismiss).toHaveBeenLastCalledWith(PLANNING, 1);
     fail(new Error("No connection."));
-    await waitFor(() => expect(count()).not.toBeNull());
+    await waitFor(() => expect(oneQuestion()).not.toBeNull());
     expect(screen.getByText("No connection.")).toBeDefined();
 
-    await press();
-    await waitFor(() => expect(count()).toBeNull());
+    await dismiss();
+    await waitFor(() => expect(oneQuestion()).toBeNull());
     rooms = [room(PLANNING, "Planning")];
     done();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull(),
     );
-    expect(count()).toBeNull();
+    expect(oneQuestion()).toBeNull();
     // Still there to be answered, and nothing was said.
     expect(answer("Yes")).toBeDefined();
     expect(postRoomMessage).not.toHaveBeenCalled();
@@ -913,7 +1000,7 @@ describe("Rooms", () => {
     // Not among the items, which are what is done to the room.
     expect(
       menu.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Access 0", "Rename", "Close", "Delete…"]);
+    ).toEqual(["Access 0", "Edit", "Close", "Delete…"]);
     fireEvent.click(menu.getByRole("button", { name: /Invite/ }));
     expect(await screen.findByRole("dialog")).toBeDefined();
     expect(screen.queryByRole("menu")).toBeNull();

@@ -34,7 +34,13 @@ const (
 	// StatusMax is the longest a status may be, in characters: it goes on a pill.
 	StatusMax = 60
 
+	// AgentHere is how lately an agent has to have asked for something to be there: twice what one
+	// following the room takes between two reads.
+	AgentHere = time.Minute
+
 	roomTitleMax = 200
+	// roomNoteMax is the most a room's note holds, in characters. Every agent reads all of it.
+	roomNoteMax = 4000
 	// RoomMessageMax is the most a message holds, in bytes: a long one with a block of code in it
 	// fits, and a pasted log does not.
 	RoomMessageMax = 20000
@@ -48,7 +54,9 @@ type Room struct {
 	ID          string
 	PrincipalID string
 	Title       string
-	CreatedAt   time.Time
+	// Note is what the account asks of every agent in it, or empty.
+	Note      string
+	CreatedAt time.Time
 	// ClosedAt is when it was closed: read-only from then, and deleted RoomClosedTTL after.
 	ClosedAt *time.Time
 	// LastAt is when the last message still kept was sent, if there is one.
@@ -121,28 +129,40 @@ func cleanRoomTitle(title string) (string, error) {
 	return title, nil
 }
 
+func cleanRoomNote(note string) (string, error) {
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > roomNoteMax {
+		return "", Invalid("That note is longer than %d characters.", roomNoteMax)
+	}
+	return note, nil
+}
+
 // CreateRoom opens a room. Not a change a backup is sent for, like everything about rooms.
-func (s *Store) CreateRoom(ctx context.Context, principalID, title string) (*Room, error) {
+func (s *Store) CreateRoom(ctx context.Context, principalID, title, note string) (*Room, error) {
 	title, err := cleanRoomTitle(title)
 	if err != nil {
+		return nil, err
+	}
+	if note, err = cleanRoomNote(note); err != nil {
 		return nil, err
 	}
 	r := &Room{
 		ID:          ids.New(ids.Room, s.Now().UnixMilli()),
 		PrincipalID: principalID,
 		Title:       title,
+		Note:        note,
 		CreatedAt:   s.Now().UTC().Truncate(time.Second),
 	}
 	if _, err := s.writer.ExecContext(ctx,
-		`INSERT INTO rooms (id, principal_id, title, created_at) VALUES (?, ?, ?, ?)`,
-		r.ID, principalID, title, unix(r.CreatedAt)); err != nil {
+		`INSERT INTO rooms (id, principal_id, title, note, created_at) VALUES (?, ?, ?, ?, ?)`,
+		r.ID, principalID, title, note, unix(r.CreatedAt)); err != nil {
 		return nil, fmt.Errorf("create room: %w", err)
 	}
 	s.notify(principalID)
 	return r, nil
 }
 
-const roomColumns = `r.id, r.principal_id, r.title, r.created_at, r.closed_at,
+const roomColumns = `r.id, r.principal_id, r.title, r.note, r.created_at, r.closed_at,
 	(SELECT MAX(m.created_at) FROM room_messages m WHERE m.room_id = r.id),
 	CASE WHEN r.closed_at IS NULL THEN
 		(SELECT COUNT(*) FROM room_messages m
@@ -153,7 +173,7 @@ func scanRoom(row interface{ Scan(...any) error }) (*Room, error) {
 	r := &Room{}
 	var created int64
 	var closed, last sql.NullInt64
-	if err := row.Scan(&r.ID, &r.PrincipalID, &r.Title, &created, &closed, &last, &r.Unread); err != nil {
+	if err := row.Scan(&r.ID, &r.PrincipalID, &r.Title, &r.Note, &created, &closed, &last, &r.Unread); err != nil {
 		return nil, err
 	}
 	r.CreatedAt = time.Unix(created, 0).UTC()
@@ -218,6 +238,8 @@ func (s *Store) Room(ctx context.Context, principalID, id string) (*Room, error)
 // RoomChange is what an edit asks for. A nil field is left as it is.
 type RoomChange struct {
 	Title *string
+	// Note replaces what is asked of its agents. Empty takes it away.
+	Note *string
 	// Closed closes the room, or opens it again.
 	Closed *bool
 	// Access replaces what its agents reach of the tasks. Empty is none of them.
@@ -235,6 +257,11 @@ func (s *Store) UpdateRoom(ctx context.Context, principalID, id string, change R
 	}
 	if change.Title != nil {
 		if r.Title, err = cleanRoomTitle(*change.Title); err != nil {
+			return nil, err
+		}
+	}
+	if change.Note != nil {
+		if r.Note, err = cleanRoomNote(*change.Note); err != nil {
 			return nil, err
 		}
 	}
@@ -263,8 +290,8 @@ func (s *Store) UpdateRoom(ctx context.Context, principalID, id string, change R
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE rooms SET title = ?, closed_at = ? WHERE principal_id = ? AND id = ?`,
-		r.Title, closed, principalID, id); err != nil {
+		`UPDATE rooms SET title = ?, note = ?, closed_at = ? WHERE principal_id = ? AND id = ?`,
+		r.Title, r.Note, closed, principalID, id); err != nil {
 		return nil, fmt.Errorf("update room: %w", err)
 	}
 	if change.Access != nil {
@@ -500,6 +527,12 @@ type RoomAgent struct {
 	// for one that has not come yet.
 	SeenAt *time.Time
 	Muted  bool
+}
+
+// Away reports whether an agent was not following the room at a time, nor saying that it is at work:
+// one busy with something long asks for nothing until it is done.
+func (a RoomAgent) Away(now time.Time) bool {
+	return a.Status == "" && (a.SeenAt == nil || now.Sub(*a.SeenAt) >= AgentHere)
 }
 
 // RoomAgents is who is in a room and not let go, in the order they were let in.

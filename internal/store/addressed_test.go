@@ -13,7 +13,7 @@ import (
 func TestAMessageIsForWhomItNamesAndWhomItAnswers(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	tokens := map[string]string{}
 	for _, name := range []string{"judge", "Judge two", "builder-2", "Ведущий", "a.b (old)", "gone"} {
 		_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, name)
@@ -57,6 +57,8 @@ func TestAMessageIsForWhomItNamesAndWhomItAnswers(t *testing.T) {
 		{p.Username, "@ведущийся", ""},
 		{p.Username, "@a.b (old) and not @axb (old)", "a.b (old)"},
 		{p.Username, "`@judge` is how one is called\n```\n@builder-2\n```", ""},
+		{p.Username, "> @judge, look\n> at this\n\nDone.", ""},
+		{p.Username, "> @judge, look\n\n@builder-2 did", "builder-2"},
 		{p.Username, "@gone, are you here?", ""},
 		{p.Username, "@" + p.Username + " is me", ""},
 		{"judge", "@" + strings.ToUpper(p.Username) + " may I?", p.Username},

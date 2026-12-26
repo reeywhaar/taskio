@@ -29,8 +29,10 @@ const roomReadMax = 200
 const roomBackMax = 100
 
 type roomBody struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Note is what the account asks of every agent in it, or empty.
+	Note      string `json:"note"`
 	Status    string `json:"status"`
 	CreatedAt int64  `json:"created_at"`
 	ClosedAt  *int64 `json:"closed_at"`
@@ -104,7 +106,7 @@ func renderAccess(access []store.RoomAccess) []roomAccessBody {
 }
 
 func renderRoom(r *store.Room) roomBody {
-	b := roomBody{ID: r.ID, Title: r.Title, Status: "active", CreatedAt: r.CreatedAt.Unix(),
+	b := roomBody{ID: r.ID, Title: r.Title, Note: r.Note, Status: "active", CreatedAt: r.CreatedAt.Unix(),
 		Access: renderAccess(r.Access), Unread: &r.Unread, Questions: r.Questions}
 	if r.ClosedAt != nil {
 		b.Status = "closed"
@@ -173,6 +175,7 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 
 type roomRequest struct {
 	Title *string `json:"title"`
+	Note  *string `json:"note"`
 	// Status is "active" or "closed".
 	Status *string `json:"status"`
 	// Access is what its agents are to reach of the tasks, all of it: a project by its slug, or a
@@ -188,11 +191,14 @@ func (s *Server) createRoom(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	title := ""
+	title, note := "", ""
 	if req.Title != nil {
 		title = *req.Title
 	}
-	room, err := s.store.CreateRoom(r.Context(), principalOf(r).ID, title)
+	if req.Note != nil {
+		note = *req.Note
+	}
+	room, err := s.store.CreateRoom(r.Context(), principalOf(r).ID, title, note)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -260,7 +266,7 @@ func (s *Server) patchRoom(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	change := store.RoomChange{Title: req.Title}
+	change := store.RoomChange{Title: req.Title, Note: req.Note}
 	if req.Status != nil {
 		switch *req.Status {
 		case "active":
@@ -518,6 +524,14 @@ type roomSaidBody struct {
 	// Missed is what others said before it that the sender had not read, and left out when it did not
 	// say what it had.
 	Missed []roomMessageBody `json:"missed,omitzero"`
+	// Away is which of those it is for are not there to read it.
+	Away []roomAwayBody `json:"away,omitempty"`
+}
+
+type roomAwayBody struct {
+	Name string `json:"name"`
+	// SeenAt is when it was last heard from, and null for one that has not come yet.
+	SeenAt *int64 `json:"seen_at"`
 }
 
 // postRoomMessage says something in a room, as the account or as the agent whose invitation's
@@ -558,6 +572,18 @@ func (s *Server) postRoomMessage(w http.ResponseWriter, r *http.Request) {
 		body.Missed = make([]roomMessageBody, 0, len(missed))
 		for _, m := range missed {
 			body.Missed = append(body.Missed, renderRoomMessage(m, tokenID))
+		}
+	}
+	if len(m.For) > 0 {
+		agents, err := s.store.RoomAgents(r.Context(), principalOf(r).ID, m.RoomID)
+		if err != nil {
+			s.roomFail(w, r, err)
+			return
+		}
+		for _, a := range agents {
+			if slices.Contains(m.For, a.Name) && a.Away(s.store.Now()) {
+				body.Away = append(body.Away, roomAwayBody{Name: a.Name, SeenAt: unixPtr(a.SeenAt)})
+			}
 		}
 	}
 	writeJSON(w, http.StatusCreated, body)
@@ -624,6 +650,8 @@ type roomPage struct {
 	Base, Username, Token string
 	LinkExpires           string
 	RoomID, Title, Name   string
+	// Note is what the account asks of every agent in the room, or empty.
+	Note string
 	// Reach is what the room reaches of the tasks as the page is opened: none, a project, or a group
 	// in one.
 	Reach []roomReach
@@ -647,6 +675,7 @@ func roomMarkdown(base string, inv *store.RoomInvite) string {
 		RoomID:      inv.Room.ID,
 		Title:       inv.Room.Title,
 		Name:        inv.Name,
+		Note:        inv.Room.Note,
 	}
 	for _, a := range inv.Room.Access {
 		r := roomReach{Project: a.Project.Name, Slug: a.Project.Slug}

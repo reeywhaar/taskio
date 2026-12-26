@@ -21,7 +21,7 @@ func TestRoomsAreNotAChangeABackupIsSentFor(t *testing.T) {
 	ctx := context.Background()
 	before := st.Changes()
 
-	r, err := st.CreateRoom(ctx, p.ID, "Planning")
+	r, err := st.CreateRoom(ctx, p.ID, "Planning", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestRoomsAreNotAChangeABackupIsSentFor(t *testing.T) {
 func TestTalkingInARoom(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	first, err := st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "One"})
 	if err != nil {
 		t.Fatal(err)
@@ -94,8 +94,8 @@ func TestTalkingInARoom(t *testing.T) {
 func TestAMessageSentAgainIsSaidOnce(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
 	say := func(room string, post RoomPost) int64 {
 		t.Helper()
 		m, err := st.PostRoomMessage(ctx, p.ID, room, post)
@@ -145,8 +145,8 @@ func TestAMessageSentAgainIsSaidOnce(t *testing.T) {
 func TestARoomKeepsItsLastMessages(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
 	say := func(room string) int64 {
 		t.Helper()
 		m, err := st.PostRoomMessage(ctx, p.ID, room, RoomPost{Author: "misha", Body: "Hello"})
@@ -192,11 +192,11 @@ func TestARoomKeepsItsLastMessages(t *testing.T) {
 func TestRoomTalkIsKeptAWeek(t *testing.T) {
 	st, p, _, at := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Old"})
 	at(24 * time.Hour)
 	st.PostRoomMessage(ctx, p.ID, r.ID, RoomPost{Author: "misha", Body: "Newer"})
-	done, _ := st.CreateRoom(ctx, p.ID, "Done with")
+	done, _ := st.CreateRoom(ctx, p.ID, "Done with", "")
 	closed := true
 	st.UpdateRoom(ctx, p.ID, done.ID, RoomChange{Closed: &closed})
 
@@ -227,7 +227,7 @@ func TestRoomTalkIsKeptAWeek(t *testing.T) {
 func TestARoomsTokenIsTheRoomsAlone(t *testing.T) {
 	st, p, project, at := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	code, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder")
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +294,7 @@ func TestARoomsTokenIsTheRoomsAlone(t *testing.T) {
 func TestARoomsTokenIsListedWhileItsRoomIsActive(t *testing.T) {
 	st, p, _, at := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	code, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder")
 	if err != nil {
 		t.Fatal(err)
@@ -345,8 +345,8 @@ func TestARoomsTokenIsListedWhileItsRoomIsActive(t *testing.T) {
 func TestNoTwoInARoomShareAName(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
 	_, inv, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "judge")
 	if err != nil {
 		t.Fatal(err)
@@ -370,8 +370,8 @@ func TestNoTwoInARoomShareAName(t *testing.T) {
 func TestNamingAPictureDoesNotShowIt(t *testing.T) {
 	st, p, project, at := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
-	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
 	shows := func(room, id string) bool {
 		t.Helper()
 		ok, err := st.RoomShows(ctx, room, id)
@@ -449,7 +449,7 @@ func TestNamingAPictureDoesNotShowIt(t *testing.T) {
 func TestAPictureThatCannotBeReadIsRefused(t *testing.T) {
 	st, p, _, _ := accessFixture(t)
 	ctx := context.Background()
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	good := "![good](data:image/png;base64," + base64.StdEncoding.EncodeToString(pngOf(t, 1)) + ")"
 	for body, refused := range map[string]bool{
 		"![shot](data:image/png;base64,)":             true,
@@ -497,7 +497,7 @@ func TestWhatARoomReachesFollowsItsGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := st.CreateRoom(ctx, p.ID, "Planning")
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "")
 	reach := func() Reach {
 		t.Helper()
 		got, err := st.RoomReach(ctx, r.ID)
@@ -568,5 +568,56 @@ func TestWhatARoomReachesFollowsItsGroups(t *testing.T) {
 	}
 	if got, err := tok.Reach(); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("its token by itself reaches %v, %v", got, err)
+	}
+}
+
+// A room's note is what it was given last, and an edit of something else leaves it.
+func TestARoomKeepsItsNote(t *testing.T) {
+	st, p, _, _ := accessFixture(t)
+	ctx := context.Background()
+	r, err := st.CreateRoom(ctx, p.ID, "Planning", "  Link every pull request.\n")
+	if err != nil || r.Note != "Link every pull request." {
+		t.Fatalf("made with %q, %v", r.Note, err)
+	}
+	title, note, none, long := "Release", "I push.", " ", strings.Repeat("ж", roomNoteMax+1)
+	for _, tc := range []struct {
+		change RoomChange
+		want   string
+	}{
+		{RoomChange{Title: &title}, "Link every pull request."},
+		{RoomChange{Note: &note}, "I push."},
+		{RoomChange{Note: &none}, ""},
+	} {
+		if _, err := st.UpdateRoom(ctx, p.ID, r.ID, tc.change); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := st.Room(ctx, p.ID, r.ID); got.Note != tc.want {
+			t.Errorf("note = %q, want %q", got.Note, tc.want)
+		}
+	}
+	if _, err := st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Note: &long}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a long one = %v", err)
+	}
+	if _, err := st.CreateRoom(ctx, p.ID, "Planning", long); !errors.Is(err, ErrInvalid) {
+		t.Errorf("made with a long one = %v", err)
+	}
+}
+
+func TestAnAgentIsAwayOnceItAsksForNothing(t *testing.T) {
+	now := time.Now()
+	at := func(ago time.Duration) *time.Time { then := now.Add(-ago); return &then }
+	for _, tc := range []struct {
+		name  string
+		agent RoomAgent
+		want  bool
+	}{
+		{"following", RoomAgent{SeenAt: at(35 * time.Second)}, false},
+		{"gone", RoomAgent{SeenAt: at(AgentHere)}, true},
+		{"not come yet", RoomAgent{}, true},
+		{"at work on something long", RoomAgent{SeenAt: at(10 * time.Minute), Status: "building"}, false},
+	} {
+		if got := tc.agent.Away(now); got != tc.want {
+			t.Errorf("%s: away = %v", tc.name, got)
+		}
 	}
 }
