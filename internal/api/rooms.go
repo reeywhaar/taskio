@@ -39,6 +39,9 @@ type roomBody struct {
 	Access []roomAccessBody `json:"access"`
 	// Unread is the account's, and left out for an agent.
 	Unread *int `json:"unread,omitempty"`
+	// Questions are what agents asked and the account has not answered, by number and oldest first. In
+	// a list of rooms.
+	Questions []int64 `json:"questions,omitempty"`
 	// Agents is who is in it, for a room asked for by itself.
 	Agents []roomAgentBody `json:"agents,omitempty"`
 	// Muted is said to a muted agent, which is not told who is in it or what they are doing.
@@ -102,7 +105,7 @@ func renderAccess(access []store.RoomAccess) []roomAccessBody {
 
 func renderRoom(r *store.Room) roomBody {
 	b := roomBody{ID: r.ID, Title: r.Title, Status: "active", CreatedAt: r.CreatedAt.Unix(),
-		Access: renderAccess(r.Access), Unread: &r.Unread}
+		Access: renderAccess(r.Access), Unread: &r.Unread, Questions: r.Questions}
 	if r.ClosedAt != nil {
 		b.Status = "closed"
 		at := r.ClosedAt.Unix()
@@ -232,6 +235,20 @@ func (s *Server) readRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.ReadRoom(r.Context(), principalOf(r).ID, r.PathValue("id"), req.To); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// dismissQuestion puts aside something an agent asked, for the account not to be shown it as waiting.
+func (s *Server) dismissQuestion(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("message"), 10, 64)
+	if err != nil {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "A message is named by its id, a whole number.")
+		return
+	}
+	if err := s.store.DismissQuestion(r.Context(), principalOf(r).ID, r.PathValue("id"), id); err != nil {
 		s.fail(w, r, err)
 		return
 	}

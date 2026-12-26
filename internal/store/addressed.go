@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -41,10 +40,8 @@ func (s *Store) address(ctx context.Context, principalID, roomID string, list ..
 
 	answers := map[int64]int64{}
 	for _, m := range list {
-		if a := answering.FindStringSubmatch(m.Body); a != nil {
-			if id, err := strconv.ParseInt(a[1], 10, 64); err == nil {
-				answers[m.ID] = id
-			}
+		if to := answered(m.Body); to != 0 {
+			answers[m.ID] = to
 		}
 	}
 	authors, err := s.roomAuthors(ctx, roomID, p.Username, answers)

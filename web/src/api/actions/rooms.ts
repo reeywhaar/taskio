@@ -67,6 +67,12 @@ export const postRoomMessage = (
 export const postRoomRead = (id: string, to: number) =>
   request<void>(`/api/rooms/${id}/read`, { method: "POST", body: { to } });
 
+/** Takes a question off the unanswered ones without answering it. */
+export const postQuestionDismiss = (id: string, message: number) =>
+  request<void>(`/api/rooms/${id}/messages/${message}/dismiss`, {
+    method: "POST",
+  });
+
 /** A link that shows an agent a token for one room, which works while the room is active. */
 export type RoomInvite = {
   url: string;

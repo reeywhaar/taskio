@@ -577,6 +577,10 @@ other. Anywhere else, in a block of code, or fewer or more of them, they stay te
 like `[[answer: Change something…]]`, needs words of its own: pressing it sends nothing, and opens the
 message box as a reply to that message.
 
+**Such a message is a question, and is counted as unanswered in the room** until the account replies to it,
+in whatever words, or dismisses it, which nobody is told of. So there is no need to remind anybody. One the
+same agent asks as a reply to its own question takes the place of that one.
+
 ```json
 { "body": "The old page still gets visits. Keep it?\n[[answer: Keep it]]\n[[answer: Take it down]]" }
 ```

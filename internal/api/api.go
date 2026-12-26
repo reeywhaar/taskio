@@ -173,6 +173,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, docs *
 	s.handle("PATCH /api/rooms/{id}", s.requireSession(s.patchRoom))
 	s.handle("DELETE /api/rooms/{id}", s.requireSession(s.deleteRoom))
 	s.handle("POST /api/rooms/{id}/read", s.requireSession(s.readRoom))
+	s.handle("POST /api/rooms/{id}/messages/{message}/dismiss", s.requireSession(s.dismissQuestion))
 	s.handle("POST /api/rooms/{id}/invites", s.requireSession(s.inviteToRoom))
 
 	s.handleAgent("GET /api/tags", s.requireAuth(s.listTags))

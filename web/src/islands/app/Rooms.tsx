@@ -7,6 +7,7 @@ import {
   deleteRoom,
   getRooms,
   patchRoom,
+  postQuestionDismiss,
   postRoom,
   postRoomInvite,
   postRoomRead,
@@ -38,6 +39,7 @@ import {
   MoreIcon,
   PencilIcon,
   PlusIcon,
+  QuestionIcon,
   ReplyIcon,
   MutedIcon,
   SpeakerIcon,
@@ -513,6 +515,34 @@ function RoomView({
       .at(-1);
     return given && answers.find((answer) => same(answer, given));
   };
+  // What agents asked and nobody answered. The room says which, since they may be further up than what
+  // is loaded; one just answered goes at once.
+  const questions = (room?.questions ?? []).filter(
+    (n) => !talk.some((m) => !m.agent && readReply(m.body).to === n),
+  );
+  // Through them from the one longest unanswered, and round again.
+  const asked = useRef(0);
+  const nextQuestion = () => {
+    const next = questions.find((n) => n > asked.current) ?? questions[0]!;
+    asked.current = next;
+    go(next);
+  };
+  const dismiss = useMutation({
+    mutationFn: (n: number) => postQuestionDismiss(id, n),
+    onMutate: async (n) => {
+      await client.cancelQueries({ queryKey: qk.roomList });
+      client.setQueryData<{ rooms: Room[] }>(qk.roomList, (list) => ({
+        rooms: (list?.rooms ?? []).map((r) =>
+          r.id === id
+            ? { ...r, questions: r.questions?.filter((each) => each !== n) }
+            : r,
+        ),
+      }));
+    },
+    // As the server has it, which puts back one that could not be.
+    onSettled: () => client.invalidateQueries({ queryKey: qk.roomList }),
+  });
+
   // What somebody says themselves is always brought into view.
   const say = (body: string) => {
     atEnd.current = true;
@@ -772,6 +802,11 @@ function RoomView({
                           box.current?.rewrite((text) => writeReply(m.id, text))
                       : undefined
                   }
+                  onDismiss={
+                    questions.includes(m.id)
+                      ? () => dismiss.mutate(m.id)
+                      : undefined
+                  }
                 />
               ))}
               {/* Once the messages are there, which is what says whether one arrived after all. */}
@@ -807,7 +842,26 @@ function RoomView({
       </div>
 
       {room && !closed ? (
-        <Composer id={id} handle={box} onSend={say} />
+        <Composer
+          id={id}
+          handle={box}
+          onSend={say}
+          above={
+            questions.length ? (
+              <p className="flex flex-wrap items-center gap-x-2 text-xs">
+                <Button size="compact" onClick={nextQuestion}>
+                  <QuestionIcon />
+                  {questions.length === 1
+                    ? "1 unanswered question"
+                    : `${questions.length} unanswered questions`}
+                </Button>
+                {dismiss.isError ? (
+                  <span className="text-accent">{dismiss.error.message}</span>
+                ) : null}
+              </p>
+            ) : null
+          }
+        />
       ) : room ? (
         <p className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-1.5 pb-4 text-sm text-muted md:px-6 @beside:col-start-2 @beside:row-start-2">
           This room is closed. Reopen it to say something.
@@ -1194,6 +1248,7 @@ function Message({
   onSay,
   onName,
   onReply,
+  onDismiss,
 }: {
   message: RoomMessage;
   /** Another of the room's messages, by its number. */
@@ -1210,6 +1265,8 @@ function Message({
   onName?: (name: string) => void;
   /** Answers it. Left out where nothing more can be said. */
   onReply?: () => void;
+  /** Takes it off the unanswered questions. Left out when it is not one. */
+  onDismiss?: () => void;
 }) {
   const { to, text: body } = readReply(message.body);
   // An agent's only: the account has nobody to press what it offers.
@@ -1279,6 +1336,7 @@ function Message({
                 ? onReply?.()
                 : onSay(writeReply(message.id, answer)))
           }
+          onDismiss={onDismiss}
         />
       ) : null}
     </li>
@@ -1374,10 +1432,12 @@ function Answers({
   answers,
   picked,
   onPick,
+  onDismiss,
 }: {
   answers: string[];
   picked?: string;
   onPick?: (answer: string) => void;
+  onDismiss?: () => void;
 }) {
   return (
     <div className="mt-2.5 mb-0.5 flex flex-wrap items-center gap-2">
@@ -1399,6 +1459,16 @@ function Answers({
           </Button>
         );
       })}
+      {onDismiss ? (
+        <Button
+          size="compact"
+          variant="link"
+          title="Leave it unanswered"
+          onClick={onDismiss}
+        >
+          Dismiss
+        </Button>
+      ) : null}
     </div>
   );
 }

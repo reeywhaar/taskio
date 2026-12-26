@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 
 import { Button } from "@app/components/Button";
 import { Editor, sendKeys, type EditorHandle } from "@app/islands/app/Editor";
@@ -11,11 +11,14 @@ import { awaiting, whole } from "@app/uploads";
 export function Composer({
   id,
   handle,
+  above,
   onSend,
 }: {
   id: string;
   /** For a message above to put its number in the box. */
   handle: Ref<EditorHandle>;
+  /** A line over the box, which stays on screen with it. */
+  above?: ReactNode;
   onSend: (body: string) => void;
 }) {
   const [body, setBody] = useState(() => readDraft(id));
@@ -45,6 +48,7 @@ export function Composer({
         submit();
       }}
     >
+      {above}
       <Editor
         short
         handle={handle}

@@ -56,6 +56,9 @@ type Room struct {
 	// Unread is how many things agents have said since the account last read it. None in a closed
 	// room, where nothing is waiting to be answered.
 	Unread int
+	// Questions are the messages agents asked something with that the account has not answered, oldest
+	// first. Only in a list of rooms.
+	Questions []int64
 	// Access is what its agents reach of the tasks. None is no tasks, only the room.
 	Access []RoomAccess
 }
@@ -183,8 +186,12 @@ func (s *Store) Rooms(ctx context.Context, principalID string) ([]*Room, error) 
 	if err != nil {
 		return nil, err
 	}
+	asked, err := s.questions(ctx, principalID)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range out {
-		r.Access = access[r.ID]
+		r.Access, r.Questions = access[r.ID], asked[r.ID]
 	}
 	return out, nil
 }

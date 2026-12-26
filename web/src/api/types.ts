@@ -183,6 +183,9 @@ export type Room = {
   last_at: number | null;
   /** How many things agents have said since it was last read. None once it is closed. */
   unread: number;
+  /** What agents asked and nobody answered yet, by message number and oldest first. Left out when
+   *  there is none, and only in the list of rooms. */
+  questions?: number[];
   /** What its agents reach of the tasks. Empty is none of them. */
   access: RoomAccess[];
 };

@@ -5,6 +5,7 @@ import {
   deleteRoom,
   getRoomMessages,
   patchRoom,
+  postQuestionDismiss,
   postRoom,
   postRoomInvite,
   postRoomMessage,
@@ -80,6 +81,7 @@ vi.mock("@app/api/actions/rooms", () => ({
   deleteRoom: vi.fn(() => Promise.resolve()),
   postRoomMessage: vi.fn(),
   postRoomRead: vi.fn(() => Promise.resolve()),
+  postQuestionDismiss: vi.fn(),
   postRoomInvite: vi.fn(() =>
     Promise.resolve({
       url: "https://taskio.example.com/access/xyz",
@@ -605,6 +607,84 @@ describe("Rooms", () => {
     fireEvent.click(answer("No"));
     await waitFor(() => expect(lit()).toEqual(["No"]));
     await waitFor(() => expect(postRoomMessage).toHaveBeenCalledTimes(2));
+  });
+
+  it("counts the unanswered questions, and a press goes through them", async () => {
+    // Twenty, of which the last ten are loaded: the first question is further up.
+    messages = Array.from({ length: 20 }, (_, i) =>
+      say(
+        i + 1,
+        [3, 12, 18].includes(i + 1)
+          ? `Question ${i + 1}?\n[[answer: Yes ${i + 1}]]\n[[answer: No]]`
+          : `Message ${i + 1}`,
+      ),
+    );
+    rooms = [{ ...room(PLANNING, "Planning"), questions: [3, 12, 18] }];
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const count = await screen.findByRole("button", {
+      name: "3 unanswered questions",
+    });
+    const shown = () =>
+      document.querySelector<HTMLElement>(".flash")?.dataset.message;
+    for (const n of ["3", "12", "18", "3"]) {
+      document
+        .querySelectorAll(".flash")
+        .forEach((row) => row.classList.remove("flash"));
+      fireEvent.click(count);
+      await waitFor(() => expect(shown()).toBe(n));
+    }
+    // Answered, it is one fewer at once, whenever the server says so.
+    vi.mocked(postRoomMessage).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(answer("Yes 12"));
+    expect(
+      await screen.findByRole("button", { name: "2 unanswered questions" }),
+    ).toBeDefined();
+  });
+
+  it("dismisses a question without a word, and puts it back when it could not", async () => {
+    messages = [
+      say(1, "Merge it?\n[[answer: Yes]]\n[[answer: No]]"),
+      say(2, "Close it?\n[[answer: Do]]\n[[answer: Do not]]"),
+    ];
+    // The second one was answered.
+    rooms = [{ ...room(PLANNING, "Planning"), questions: [1] }];
+    let done!: () => void;
+    let fail!: (why: Error) => void;
+    vi.mocked(postQuestionDismiss).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          done = resolve;
+          fail = reject;
+        }),
+    );
+    mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    const press = async () =>
+      fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    const count = () =>
+      screen.queryByRole("button", { name: "1 unanswered question" });
+
+    await press();
+    await waitFor(() => expect(count()).toBeNull());
+    expect(postQuestionDismiss).toHaveBeenLastCalledWith(PLANNING, 1);
+    fail(new Error("No connection."));
+    await waitFor(() => expect(count()).not.toBeNull());
+    expect(screen.getByText("No connection.")).toBeDefined();
+
+    await press();
+    await waitFor(() => expect(count()).toBeNull());
+    rooms = [room(PLANNING, "Planning")];
+    done();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull(),
+    );
+    expect(count()).toBeNull();
+    // Still there to be answered, and nothing was said.
+    expect(answer("Yes")).toBeDefined();
+    expect(postRoomMessage).not.toHaveBeenCalled();
   });
 
   it("opens the box for an answer that needs words, and sends nothing", async () => {

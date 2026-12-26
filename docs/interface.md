@@ -589,6 +589,15 @@ does not take the Yes back. In a closed room they show what was chosen and do no
 **One that ends in "…" opens the box instead**, as a reply with the caret in it. "Change something" sent
 as it stood had the agent ask what, and the answer to that was one more message to wait for.
 
+**What agents asked and nobody answered is counted over the box**, and a press goes through it, from the
+one longest unanswered and round again. With several of them talking a question went off the screen before
+it was answered, and its agent had to remind. A question is a message that offers answers: anything else
+with a question mark in it is not known to wait for anybody. Any reply to it answers it, since after "why?"
+it is the agent's turn, and the same agent asking again as a reply to itself is one question and not two.
+Answered in a message that does not say what it answers it stays, as nobody can tell. That and a question
+passed over is what Dismiss is for, on the question itself: it takes it off the count, on every device,
+and says nothing to the agent. An agent that is dropped waits for nothing, and nor does a closed room.
+
 **What agents said since the room was last read is counted**, beside Rooms on the rail and on each
 room's row, and puts a dot on the tab's icon wherever in taskio the tab is: somebody waiting on an
 agent is in another tab. A dot and not the number, which cannot be read at that size, in the

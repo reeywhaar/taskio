@@ -1081,3 +1081,42 @@ func TestSayingSomethingTellsWhatWasMissed(t *testing.T) {
 		t.Errorf("a refused one was said: %v", list[len(list)-1])
 	}
 }
+
+// The account's list of rooms says which of its questions are unanswered, and it alone puts one aside.
+func TestTheRoomsSayWhichQuestionsAreUnanswered(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	_, a := invite(t, s, c, room, "builder")
+	say := "/api/rooms/" + room + "/messages"
+	waiting := func() []any {
+		t.Helper()
+		list, _ := c.json(c.do("GET", "/api/rooms", ""))["rooms"].([]any)[0].(map[string]any)["questions"].([]any)
+		return list
+	}
+	if got := waiting(); got != nil {
+		t.Errorf("before anything is asked = %v", got)
+	}
+	id := a.json(a.do("POST", say, `{"body":"Merge it?\n[[answer: Yes]]\n[[answer: No]]"}`))["id"].(float64)
+	if got := waiting(); len(got) != 1 || got[0] != id {
+		t.Errorf("once asked = %v, want %v", got, id)
+	}
+	if m := a.json(a.do("GET", "/api/rooms/"+room, "")); m["questions"] != nil {
+		t.Errorf("the agent is told %v", m["questions"])
+	}
+	aside := say + "/" + strconv.FormatInt(int64(id), 10) + "/dismiss"
+	if r := a.do("POST", aside, ""); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the agent puts it aside = %s, want 401", r.Status)
+	}
+	for path, want := range map[string]int{say + "/x/dismiss": http.StatusBadRequest, say + "/9999/dismiss": http.StatusNotFound} {
+		if r := c.do("POST", path, ""); r.StatusCode != want {
+			t.Errorf("POST %s = %s, want %d", path, r.Status, want)
+		}
+	}
+	if r := c.do("POST", aside, ""); r.StatusCode != http.StatusNoContent {
+		t.Errorf("put aside = %s", r.Status)
+	}
+	if got := waiting(); got != nil {
+		t.Errorf("once put aside = %v", got)
+	}
+}
