@@ -178,6 +178,41 @@ describe("a token's row", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  /** Pressed, its row is dim and takes no more presses until it is gone; the others are as they were. */
+  it("holds a row while its token is being revoked", async () => {
+    const soon = Math.floor(Date.now() / 1000) + 5 * 60;
+    tokens = ["first", "second"].map((label) =>
+      token({ id: `id-${label}`, label, temporary: true, expires_at: soon }),
+    );
+    const row = (label: string) => screen.getByText(label).closest("li")!;
+    const held = () =>
+      ["first", "second"].filter((label) => row(label).hasAttribute("inert"));
+    const press = (label: string) =>
+      fireEvent.click(
+        within(row(label)).getByRole("button", { name: "Revoke" }),
+      );
+    let answer!: { yes: () => void; no: (err: Error) => void };
+    revoke.mockImplementation(
+      () => new Promise<void>((yes, no) => (answer = { yes, no })),
+    );
+    mount(<Tokens />);
+    await screen.findByText("first");
+    expect(held()).toEqual([]);
+
+    // Refused, it is there to be pressed again.
+    press("first");
+    await waitFor(() => expect(held()).toEqual(["first"]));
+    answer.no(new Error("No network"));
+    await waitFor(() => expect(held()).toEqual([]));
+
+    press("first");
+    await waitFor(() => expect(held()).toEqual(["first"]));
+    tokens = tokens.filter((each) => each.label !== "first");
+    answer.yes();
+    await waitFor(() => expect(screen.queryByText("first")).toBeNull());
+    expect(row("second").hasAttribute("inert")).toBe(false);
+  });
+
   /** Extended past an hour, "in 1 hour" hid what Extend did: minutes, then hours and minutes. */
   it("counts minutes until three hours are left, then hours and minutes", async () => {
     const now = Math.floor(Date.now() / 1000);

@@ -458,9 +458,14 @@ export function Tokens() {
     onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
   });
 
+  /** The tokens being revoked, by id, each until the list has come back without it. */
+  const [revoking, setRevoking] = useState<string[]>([]);
   const revoke = useMutation({
     mutationFn: (id: string) => deleteTokensById(id),
+    onMutate: (id) => setRevoking((ids) => [...ids, id]),
     onSuccess: () => client.invalidateQueries({ queryKey: qk.tokens }),
+    onSettled: (_result, _error, id) =>
+      setRevoking((ids) => ids.filter((each) => each !== id)),
   });
 
   const forget = useMutation({
@@ -504,7 +509,10 @@ export function Tokens() {
           // its own under the rest.
           <li
             key={token.id}
-            className="flex flex-col gap-1 border-b border-line py-2 text-sm"
+            inert={revoking.includes(token.id)}
+            className={`flex flex-col gap-1 border-b border-line py-2 text-sm transition-opacity ${
+              revoking.includes(token.id) ? "opacity-40" : ""
+            }`}
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-mono text-xs text-faint">{token.id}</span>

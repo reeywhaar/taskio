@@ -411,7 +411,8 @@ revoke, and for an hour after it stops, with **Extend**: another thirty minutes,
 already has, so an agent that ran out mid-task goes on with the token it has rather than a new
 link. An hour past, or once revoked, it leaves the list, and the sweep deletes it: kept longer,
 it would be one more row for every time somebody let an agent in. It has no Rotate, and its
-Revoke does not ask: it is in one place, a new link replaces it, and it goes in half an hour. Neither the
+Revoke does not ask: it is in one place, a new link replaces it, and it goes in half an hour. The row is
+dim and takes no presses from then until it is gone, or it looked as if nothing had been pressed. Neither the
 token nor anything else an agent holds can manage tokens: every route that does is a signed-in
 browser's.
 
