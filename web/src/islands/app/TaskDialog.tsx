@@ -17,7 +17,6 @@ import { copy } from "@app/clipboard";
 import { getProjects } from "@app/api/actions/projects";
 import type {
   Comment,
-  Group,
   Project,
   Task,
   TaskDetail,
@@ -96,7 +95,6 @@ export function TaskDialog({
   initialMode = "preview",
   toComment,
   onComment,
-  group,
 }: {
   id: string;
   /** The project the list behind it is showing, by slug; empty is the default. */
@@ -110,9 +108,6 @@ export function TaskDialog({
   /** A comment's number pressed, for the address to name it. Only the dialog the address is
    *  about has one; a task opened over it from a mention leaves the address alone. */
   onComment?: (n: number) => void;
-  /** The group the list is showing, which a link for an agent made from here asks it to keep
-   *  to — when the task is one of the group's. */
-  group?: Group;
 }) {
   const client = useQueryClient();
   const projects = useQuery({ queryKey: qk.projects, queryFn: getProjects });
@@ -370,14 +365,6 @@ export function TaskDialog({
   const home = task.data
     ? projectNamed(projects.data?.projects ?? [], task.data.project)
     : undefined;
-  const lit = new Set(task.data?.tags ?? []);
-  const agentGroup =
-    group &&
-    home &&
-    projectNamed(projects.data?.projects ?? [], project)?.id === home.id &&
-    group.tags.every((t) => lit.has(t))
-      ? group
-      : undefined;
 
   return (
     <Dialog
@@ -599,7 +586,6 @@ export function TaskDialog({
         open={agent}
         onClose={() => setAgent(false)}
         project={home}
-        group={agentGroup}
         tasks={[id]}
       />
       <SnoozeDialog

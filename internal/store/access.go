@@ -38,9 +38,6 @@ type Access struct {
 	LinkExpiresAt  time.Time
 	Principal      *Principal
 	Project        *Project
-	// Group is the part of the project the work is meant for, or nil for the whole of it. A
-	// group is a view: what it asks of an agent is said on the page rather than enforced.
-	Group *Group
 	// Reach is what the token reaches as it stands, which the link's dialog can change after it
 	// was made: the project it was made for to begin with. None is every project.
 	Reach []AccessReach
@@ -59,7 +56,7 @@ type AccessReach struct {
 // key the code gives and nothing else does, so the row opens nothing without the link.
 //
 // Not a change to anybody's content: no backup goes out because somebody let an agent in.
-func (s *Store) CreateAccess(ctx context.Context, principalID, projectID, groupID string) (string, *Access, error) {
+func (s *Store) CreateAccess(ctx context.Context, principalID, projectID string) (string, *Access, error) {
 	project, err := s.ProjectByID(ctx, principalID, projectID)
 	if err != nil {
 		return "", nil, err
@@ -67,17 +64,10 @@ func (s *Store) CreateAccess(ctx context.Context, principalID, projectID, groupI
 	if project.DeletedAt != nil {
 		return "", nil, Gone("That project was deleted.")
 	}
-	group, err := s.groupIn(ctx, principalID, projectID, groupID)
-	if err != nil {
-		return "", nil, err
-	}
 
 	now := s.Now()
 	expires := now.Add(AccessTokenTTL)
 	label := "Agent access · " + project.Name
-	if group != nil {
-		label = "Agent access · " + group.Name
-	}
 	// A label holds 64 bytes, and a long name is cut short rather than refused, between letters.
 	for len(label) > 64 {
 		r := []rune(label)
@@ -98,14 +88,11 @@ func (s *Store) CreateAccess(ctx context.Context, principalID, projectID, groupI
 		return "", nil, err
 	}
 	link := now.Add(AccessLinkTTL)
-	var gid any
-	if group != nil {
-		gid = group.ID
-	}
+	// Its group_id is left empty: a link was for a group once, and is for the project now.
 	_, err = s.writer.ExecContext(ctx,
-		`INSERT INTO access_links (id, principal_id, token_id, project_id, group_id, sealed, created_at, expires_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		accessID(code), principalID, tok.ID, projectID, gid, sealed, unix(now), unix(link))
+		`INSERT INTO access_links (id, principal_id, token_id, project_id, sealed, created_at, expires_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		accessID(code), principalID, tok.ID, projectID, sealed, unix(now), unix(link))
 	if err != nil {
 		return "", nil, fmt.Errorf("create access: %w", err)
 	}
@@ -123,7 +110,6 @@ func (s *Store) CreateAccess(ctx context.Context, principalID, projectID, groupI
 		LinkExpiresAt:  link,
 		Principal:      p,
 		Project:        project,
-		Group:          group,
 		Reach:          []AccessReach{{Project: project}},
 	}, nil
 }
@@ -133,14 +119,13 @@ func (s *Store) CreateAccess(ctx context.Context, principalID, projectID, groupI
 func (s *Store) OpenAccess(ctx context.Context, code string) (*Access, error) {
 	gone := NotFound("That access link has expired, or was never one of ours.")
 	var principalID, tokenID, projectID string
-	var groupID sql.NullString
 	var sealed []byte
 	var expires int64
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT principal_id, token_id, project_id, group_id, sealed, expires_at
+		`SELECT principal_id, token_id, project_id, sealed, expires_at
 		   FROM access_links WHERE id = ? AND expires_at > ?`,
 		accessID(code), unix(s.Now())).
-		Scan(&principalID, &tokenID, &projectID, &groupID, &sealed, &expires)
+		Scan(&principalID, &tokenID, &projectID, &sealed, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, gone
 	}
@@ -173,11 +158,6 @@ func (s *Store) OpenAccess(ctx context.Context, code string) (*Access, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A group deleted since is a link to the whole project, which is what the token always was.
-	group, err := s.groupIn(ctx, principalID, projectID, groupID.String)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return nil, err
-	}
 	reach := make([]AccessReach, 0, len(tok.Projects))
 	for _, row := range tok.Projects {
 		rp, err := s.ProjectByID(ctx, principalID, row.ProjectID)
@@ -195,7 +175,6 @@ func (s *Store) OpenAccess(ctx context.Context, code string) (*Access, error) {
 		LinkExpiresAt:  time.Unix(expires, 0).UTC(),
 		Principal:      p,
 		Project:        project,
-		Group:          group,
 		Reach:          reach,
 	}, nil
 }
@@ -264,23 +243,6 @@ func (s *Store) ExtendAccess(ctx context.Context, principalID, id string) (*Toke
 	tok.ExpiresAt = &at
 	s.notify(principalID)
 	return tok, nil
-}
-
-// groupIn is one of a project's groups by id, or nil for none named.
-func (s *Store) groupIn(ctx context.Context, principalID, projectID, groupID string) (*Group, error) {
-	if groupID == "" {
-		return nil, nil
-	}
-	groups, err := s.Groups(ctx, principalID, projectID)
-	if err != nil {
-		return nil, err
-	}
-	for _, g := range groups {
-		if g.ID == groupID {
-			return g, nil
-		}
-	}
-	return nil, NotFound("There is no such group in that project.")
 }
 
 // accessID is what a link's row is found by: a hash of its code, so the table never holds one.

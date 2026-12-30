@@ -12,8 +12,8 @@ SDK, a schema, or anybody writing a wrapper.
   the other way round.
 - **Scoped tokens.** A token can be confined to a set of tags: it sees only tasks carrying them,
   and gives them to everything it creates.
-- **Agent access.** One link lets an agent into a project, a group or the tasks you picked, for
-  half an hour at a time. It opens on a page that tells the agent all it needs.
+- **Agent access.** One link lets an agent into a project for half an hour at a time, and can say
+  which tasks to check. It opens on a page that tells the agent all it needs.
 - **Pictures inline.** Paste a photo into a description or a comment and it stays where it was
   written, rather than in a list of attachments.
 - **Comments.** A task's timeline, from you and from agents, each signed with the token that wrote

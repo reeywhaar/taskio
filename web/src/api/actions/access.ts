@@ -11,9 +11,6 @@ export type AccessLink = {
   token_expires_at: number;
 };
 
-/** For a project, by slug, and a group in it by id, or empty for the whole project. */
-export const postAccess = (project: string, group: string) =>
-  request<AccessLink>(`/api/access${query({ project })}`, {
-    method: "POST",
-    body: { group },
-  });
+/** For a project, by slug, or empty for the default one. */
+export const postAccess = (project: string) =>
+  request<AccessLink>(`/api/access${query({ project })}`, { method: "POST" });

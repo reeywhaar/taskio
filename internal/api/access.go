@@ -11,12 +11,7 @@ import (
 	"taskio/internal/store"
 )
 
-type accessRequest struct {
-	// Group is the id of the group the work is meant for, or empty for the whole project.
-	Group string `json:"group"`
-}
-
-// createAccess makes an agent access link for a project, and a group in it if one is named.
+// createAccess makes an agent access link for a project.
 //
 // A session's only: it is a person letting an agent in, and an agent does not hand itself
 // another.
@@ -25,11 +20,7 @@ func (s *Server) createAccess(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req accessRequest
-	if !decode(w, r, &req) {
-		return
-	}
-	code, access, err := s.store.CreateAccess(r.Context(), principalOf(r).ID, project.ID, req.Group)
+	code, access, err := s.store.CreateAccess(r.Context(), principalOf(r).ID, project.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -104,19 +95,11 @@ type accessPage struct {
 	// Reach is what the token reaches as it stands, which may no longer be the project it was
 	// made for. None is every project.
 	Reach []accessReach
-	Group *accessGroup
-	// Query is the example request's: the project when the token reaches several, and the
-	// group's tags when there is one.
+	// Query is the example request's: the project, when the token reaches several.
 	Query string
 }
 
 type accessReach struct{ Name, Slug, Scope string }
-
-type accessGroup struct {
-	Name string
-	// Tags is them as a sentence names them; Filter as a request does.
-	Tags, Filter string
-}
 
 // accessMarkdown is the page itself.
 func accessMarkdown(base string, a *store.Access) string {
@@ -132,24 +115,8 @@ func accessMarkdown(base string, a *store.Access) string {
 	for _, r := range a.Reach {
 		page.Reach = append(page.Reach, accessReach{r.Project.Name, r.Project.Slug, r.Scope})
 	}
-	var params []string
 	if len(a.Reach) != 1 {
-		params = append(params, "project="+a.Project.Slug)
-	}
-	if a.Group != nil && len(a.Group.Tags) > 0 {
-		tags := make([]string, len(a.Group.Tags))
-		for i, t := range a.Group.Tags {
-			tags[i] = "`" + t + "`"
-		}
-		page.Group = &accessGroup{
-			Name:   a.Group.Name,
-			Tags:   strings.Join(tags, ", "),
-			Filter: "and(" + strings.Join(a.Group.Tags, ",") + ")",
-		}
-		params = append(params, "tags="+page.Group.Filter)
-	}
-	if len(params) > 0 {
-		page.Query = "?" + strings.Join(params, "&")
+		page.Query = "?project=" + a.Project.Slug
 	}
 
 	var b strings.Builder

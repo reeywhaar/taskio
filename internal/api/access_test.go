@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// A person makes a link for a group; whoever opens it reads markdown with a token for the
-// project, told to keep to the group. Five minutes for the page, thirty for the token.
+// A person makes a link for a project; whoever opens it reads markdown with a token for all of it.
+// Five minutes for the page, thirty for the token.
 func TestAnAccessLinkHandsAnAgentATokenForAWhile(t *testing.T) {
 	s, st := newServerStore(t, nil)
 	buf := logged(s)
@@ -25,12 +25,8 @@ func TestAnAccessLinkHandsAnAgentATokenForAWhile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := st.CreateGroup(context.Background(), project.PrincipalID, project.ID, "Garden", []string{"garden", "outside"}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	resp := c.do("POST", "/api/access", `{"group":"`+g.ID+`"}`)
+	resp := c.do("POST", "/api/access", "")
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create = %s", resp.Status)
 	}
@@ -56,7 +52,7 @@ func TestAnAccessLinkHandsAnAgentATokenForAWhile(t *testing.T) {
 	}
 	body, _ := io.ReadAll(page.Body)
 	text := string(body)
-	for _, want := range []string{"five minutes", base + "/docs.md", "**Garden**", "tags=and(garden,outside)", "`" + project.Slug + "`", "Bearer $(nonced)", "Agent access expired, please extend " + made["token"].(string)} {
+	for _, want := range []string{"five minutes", base + "/docs.md", "`" + project.Slug + "`", "Bearer $(nonced)", "Agent access expired, please extend " + made["token"].(string)} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the page does not say %q:\n%s", want, text)
 		}
@@ -105,10 +101,6 @@ func TestAnAgentCannotMakeAnAccessLink(t *testing.T) {
 	})
 	if r.StatusCode != http.StatusUnauthorized {
 		t.Errorf("an agent making a link = %s, want 401", r.Status)
-	}
-	// And the whole-project page asks for no group.
-	if strings.Contains(string(body), "Scope:") {
-		t.Errorf("a whole-project page names a scope:\n%s", body)
 	}
 }
 

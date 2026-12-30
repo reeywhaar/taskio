@@ -378,12 +378,14 @@ The id is derived from the secret, so it changes, and the old row stays in the l
 
 **Agent access**, beside New task (in the phone's bar below the breakpoint), makes a link to paste
 into an agent. It opens a page of markdown: the instance, the API reference, the project, the
-token, and the recipe for sending it nonced. Opened on a group, it also asks the agent to keep
-to that group's tags. The token reaches the project it was made in, and under the link the dialog
-has the same Reaches rows a token's own dialog has, to narrow it to some tags or add a project
-before the link goes anywhere. Each change is written a moment after it is made, with no Save,
-since the token is already out; the page says what it reaches when it is opened. A group is a
-view: what it asks of an agent is asked on the page rather than enforced.
+token, and the recipe for sending it nonced. The token reaches the project it was made in, and under
+the link the dialog has the same Reaches rows a token's own dialog has, to narrow it to some tags or
+add a project before the link goes anywhere. Each change is written a moment after it is made, with no
+Save, since the token is already out; the page says what it reaches when it is opened.
+
+It is for the project whichever group is on screen. Opened on a group, the token was called after it and
+the page asked the agent to keep to its tags, while the dialog said the whole project: what was handed
+over was not what the dialog had shown.
 
 The link shows the token for five minutes and the token works for thirty, both from when the
 link was made, and the page says so at the top so the agent writes the token down. Long enough

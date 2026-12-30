@@ -403,7 +403,6 @@ export function Nav({
         {onList ? (
           <AgentAccess
             project={opened}
-            group={current}
             tasks={picked ?? undefined}
             trigger={(show) => (
               <button

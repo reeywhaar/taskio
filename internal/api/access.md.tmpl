@@ -23,10 +23,6 @@ the token and whatever else you need from here now. The token goes on working un
 - Projects: {{range $i, $r := .Reach}}{{if $i}}; {{end}}{{template "reach" $r}}{{end}}. Name one
   with `?project=` on every request that works inside a project.
 {{- end}}
-{{- with .Group}}
-- Scope: work within the group **{{.Name}}**, the tasks tagged {{.Tags}}. List them with
-  `tags={{.Filter}}`, and give every task you create those tags.
-{{- end}}
 
 ## The token
 

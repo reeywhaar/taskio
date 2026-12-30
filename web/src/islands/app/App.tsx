@@ -24,7 +24,7 @@ import { Button } from "@app/components/Button";
 import { Segmented } from "@app/components/Segmented";
 import { CrossIcon, SearchIcon } from "@app/components/icons/Icon";
 import { TextField } from "@app/components/TextField";
-import { AgentAccess, useWhere } from "@app/islands/app/AgentAccess";
+import { AgentAccess, useProject } from "@app/islands/app/AgentAccess";
 import { Nav } from "@app/islands/app/Nav";
 import { TagCloud } from "@app/islands/app/TagCloud";
 import { TaskRow } from "@app/islands/app/TaskRow";
@@ -147,7 +147,7 @@ function List({
   const behind = useBehind();
   const { filters, route } = location;
   const { view } = filters;
-  const where = useWhere(filters.project, filters.tags);
+  const project = useProject(filters.project);
   useLastList(location, onReplace);
   // Picking ends with the list: Settings and back is a fresh list, as it was when this was the
   // list's own state.
@@ -405,8 +405,7 @@ function List({
   // and their ids come with it.
   const access = (
     <AgentAccess
-      project={where.project}
-      group={where.group}
+      project={project}
       tasks={selection ?? undefined}
       trigger={(open) => (
         <Button
@@ -705,7 +704,6 @@ function List({
             })
           }
           project={filters.project}
-          group={where.group}
           onClose={() => onClose({ ...location, route: { name: "list" } })}
           // Replaced rather than pushed: it is the same place, drawn over the right list.
           onElsewhere={(there) =>

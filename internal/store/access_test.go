@@ -25,16 +25,11 @@ func accessFixture(t *testing.T) (*Store, *Principal, string, func(time.Duration
 func TestAnAccessLinkShowsItsTokenForFiveMinutes(t *testing.T) {
 	st, p, project, at := accessFixture(t)
 	ctx := context.Background()
-	g, err := st.CreateGroup(ctx, p.ID, project, "Garden", []string{"garden"}, "")
+	code, made, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	code, made, err := st.CreateAccess(ctx, p.ID, project, g.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if made.Group == nil || made.Group.Name != "Garden" || made.Project.ID != project {
+	if made.Project.ID != project {
 		t.Fatalf("made = %+v", made)
 	}
 
@@ -43,7 +38,7 @@ func TestAnAccessLinkShowsItsTokenForFiveMinutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Token != made.Token || got.Group == nil || got.Group.ID != g.ID {
+	if got.Token != made.Token || got.Project.ID != project {
 		t.Fatalf("opened = %+v", got)
 	}
 	tok, err := st.AuthenticateToken(ctx, got.Token)
@@ -75,7 +70,7 @@ func TestAccessIsNotAChangeABackupIsSentFor(t *testing.T) {
 	ctx := context.Background()
 	before := st.Changes()
 
-	code, made, err := st.CreateAccess(ctx, p.ID, project, "")
+	code, made, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +105,11 @@ func TestAccessIsNotAChangeABackupIsSentFor(t *testing.T) {
 func TestAnAccessTokenIsListedWhileItCanStillBeUsed(t *testing.T) {
 	st, p, project, at := accessFixture(t)
 	ctx := context.Background()
-	_, first, err := st.CreateAccess(ctx, p.ID, project, "")
+	_, first, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, second, err := st.CreateAccess(ctx, p.ID, project, "")
+	_, second, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +150,7 @@ func TestAnAccessTokenIsListedWhileItCanStillBeUsed(t *testing.T) {
 func TestExtendingAccess(t *testing.T) {
 	st, p, project, at := accessFixture(t)
 	ctx := context.Background()
-	_, made, err := st.CreateAccess(ctx, p.ID, project, "")
+	_, made, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +205,7 @@ func TestExtendingAccess(t *testing.T) {
 func TestTheTableHoldsNeitherTheCodeNorTheToken(t *testing.T) {
 	st, p, project, _ := accessFixture(t)
 	ctx := context.Background()
-	code, made, err := st.CreateAccess(ctx, p.ID, project, "")
+	code, made, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +226,7 @@ func TestTheTableHoldsNeitherTheCodeNorTheToken(t *testing.T) {
 func TestARevokedTokensLinkOpensNothing(t *testing.T) {
 	st, p, project, _ := accessFixture(t)
 	ctx := context.Background()
-	code, made, err := st.CreateAccess(ctx, p.ID, project, "")
+	code, made, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,19 +238,11 @@ func TestARevokedTokensLinkOpensNothing(t *testing.T) {
 	}
 }
 
-// A group from another project, or none at all, is refused rather than ignored.
-func TestAccessForAGroupElsewhereIsRefused(t *testing.T) {
-	st, p, project, _ := accessFixture(t)
-	if _, _, err := st.CreateAccess(context.Background(), p.ID, project, "gr_nothing"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("err = %v, want not found", err)
-	}
-}
-
 // Narrowed from the link's dialog, revoked from Settings: still not content, still no backup.
 func TestChangingAnAccessTokenIsNotAChangeEither(t *testing.T) {
 	st, p, project, _ := accessFixture(t)
 	ctx := context.Background()
-	code, made, err := st.CreateAccess(ctx, p.ID, project, "")
+	code, made, err := st.CreateAccess(ctx, p.ID, project)
 	if err != nil {
 		t.Fatal(err)
 	}

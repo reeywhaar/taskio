@@ -7,11 +7,10 @@ import {
   patchTokensById,
   postTokensByIdExtend,
 } from "@app/api/actions/tokens";
-import { getGroups } from "@app/api/actions/groups";
 import { getProjects } from "@app/api/actions/projects";
 import { qk } from "@app/api/keys";
 import { ApiError } from "@app/api/transport";
-import type { Group, Project } from "@app/api/types";
+import type { Project } from "@app/api/types";
 import { copy } from "@app/clipboard";
 import { Button } from "@app/components/Button";
 import { Dialog } from "@app/components/Dialog";
@@ -19,25 +18,16 @@ import { CheckIcon, CopyIcon } from "@app/components/icons/Icon";
 import { Rows, writtenRows, type ReachRow } from "@app/islands/app/TokenFields";
 
 /**
- * The project on screen, and the group whose tags are the ones lit, if one is.
+ * The project on screen.
  *
- * The rail asks the same two questions of the same two queries; asked here as well, the list's
- * button does not have to be handed them.
+ * The rail asks the same of the same query; asked here as well, the list's button does not have to be
+ * handed it.
  */
-export function useWhere(slug: string, tags: string[]) {
+export function useProject(slug: string) {
   const projects = useQuery({ queryKey: qk.projects, queryFn: getProjects });
-  const groups = useQuery({
-    queryKey: qk.groupsOf(slug),
-    queryFn: () => getGroups(slug),
-  });
-  const project = projects.data?.projects.find((p) =>
+  return projects.data?.projects.find((p) =>
     slug ? p.slug === slug : p.default,
   );
-  const lit = new Set(tags);
-  const group = groups.data?.groups.find(
-    (g) => g.tags.length === lit.size && g.tags.every((t) => lit.has(t)),
-  );
-  return { project, group };
 }
 
 /** A time of day, here: when a link or a token stops. */
@@ -60,13 +50,10 @@ const pad = (n: number) => String(n).padStart(2, "0");
  */
 export function AgentAccess({
   project,
-  group,
   tasks,
   trigger,
 }: {
   project: Project | undefined;
-  /** The group on screen: the page asks the agent to keep to its tags. */
-  group: Group | undefined;
   /** The tasks picked on the list, if any: the link then comes with "check" and their ids. */
   tasks?: string[];
   trigger: (open: () => void) => ReactNode;
@@ -79,7 +66,6 @@ export function AgentAccess({
         open={open}
         onClose={() => setOpen(false)}
         project={project}
-        group={group}
         tasks={tasks?.length ? tasks : undefined}
       />
     </>
@@ -100,14 +86,11 @@ export function AgentAccessDialog({
   open,
   onClose,
   project,
-  group,
   tasks,
 }: {
   open: boolean;
   onClose: () => void;
   project: Project | undefined;
-  /** The group on screen: the page asks the agent to keep to its tags. */
-  group: Group | undefined;
   /** The tasks it is for, by id, said under the link. */
   tasks?: string[];
 }) {
@@ -126,11 +109,7 @@ export function AgentAccessDialog({
     return () => window.clearInterval(tick);
   }, [open]);
   const make = useMutation({
-    mutationFn: () =>
-      postAccess(
-        project?.default ? "" : (project?.slug ?? ""),
-        group?.id ?? "",
-      ),
+    mutationFn: () => postAccess(project?.default ? "" : (project?.slug ?? "")),
     onSuccess: (made) => {
       setStops(made.token_expires_at);
       void client.invalidateQueries({ queryKey: qk.tokens });
@@ -222,13 +201,7 @@ export function AgentAccessDialog({
       <div className="flex flex-col gap-3">
         <p className="text-sm">
           A link to paste into an agent. It gives a token that reaches what is
-          below
-          {group ? (
-            <>
-              , and asks the agent to keep to <b>{group.name}</b>
-            </>
-          ) : null}
-          .
+          below.
         </p>
         {/* The whole of it, wrapped, on the ground a code block has, and the copy beside it:
             read at a glance and copied in one press, where a field showed the start of it and

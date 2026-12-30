@@ -8,7 +8,7 @@ import {
   postTokensByIdExtend,
 } from "@app/api/actions/tokens";
 import { copy } from "@app/clipboard";
-import type { Group, Project } from "@app/api/types";
+import type { Project } from "@app/api/types";
 import { AgentAccess, AgentAccessDialog } from "@app/islands/app/AgentAccess";
 import { mount } from "@app/test/harness";
 
@@ -66,24 +66,15 @@ const side: Project = {
   slug: "side",
   default: false,
 };
-const garden: Group = {
-  id: "gr_1",
-  name: "Garden",
-  tags: ["garden"],
-  color: "",
-  created_at: 1,
-};
-
 const open = () =>
   fireEvent.click(screen.getByRole("button", { name: "Agent access" }));
 
 describe("AgentAccess", () => {
-  /** A link for the project on screen, asking the agent to keep to the group on screen. */
-  it("makes a link for the project and group on screen when it opens", async () => {
+  /** A link for the project on screen, and all of it, as the dialog says. */
+  it("makes a link for the project on screen when it opens", async () => {
     mount(
       <AgentAccess
         project={side}
-        group={garden}
         trigger={(show) => <button onClick={show}>Agent access</button>}
       />,
     );
@@ -94,7 +85,7 @@ describe("AgentAccess", () => {
         "https://taskio.example.com/access/abc",
       ),
     );
-    expect(postAccess).toHaveBeenCalledWith("side", "gr_1");
+    expect(postAccess).toHaveBeenCalledWith("side");
     // A link, to look at the page before handing it over.
     expect(screen.getByLabelText("Link").getAttribute("href")).toBe(
       "https://taskio.example.com/access/abc",
@@ -105,22 +96,21 @@ describe("AgentAccess", () => {
         .getByRole("button", { name: "Copy link" })
         .parentElement!.contains(screen.getByLabelText("Link")),
     ).toBe(true);
-    expect(screen.getByText("Garden")).toBeDefined();
+    expect(screen.getByText("The whole project.")).toBeDefined();
     expect(screen.getByText(/for five minutes/)).toBeDefined();
   });
 
   /** The default project is the one a request names by naming none. */
-  it("names the default project as none, and no group as none", async () => {
+  it("names the default project as none", async () => {
     vi.mocked(postAccess).mockClear();
     mount(
       <AgentAccess
         project={main}
-        group={undefined}
         trigger={(show) => <button onClick={show}>Agent access</button>}
       />,
     );
     open();
-    await waitFor(() => expect(postAccess).toHaveBeenCalledWith("", ""));
+    await waitFor(() => expect(postAccess).toHaveBeenCalledWith(""));
     expect(await screen.findByText("The whole project.")).toBeDefined();
   });
 
@@ -129,7 +119,6 @@ describe("AgentAccess", () => {
     mount(
       <AgentAccess
         project={side}
-        group={undefined}
         trigger={(show) => <button onClick={show}>Agent access</button>}
       />,
     );
@@ -152,7 +141,6 @@ describe("AgentAccess", () => {
         open
         onClose={vi.fn()}
         project={side}
-        group={undefined}
         tasks={["s511kxe8", "2h1gm9bs"]}
       />,
     );
@@ -170,7 +158,6 @@ describe("AgentAccess", () => {
     const { unmount } = mount(
       <AgentAccess
         project={side}
-        group={undefined}
         tasks={["s511kxe8", "2h1gm9bs"]}
         trigger={(show) => <button onClick={show}>Agent access</button>}
       />,
@@ -182,7 +169,6 @@ describe("AgentAccess", () => {
     mount(
       <AgentAccess
         project={side}
-        group={undefined}
         tasks={[]}
         trigger={(show) => <button onClick={show}>Agent access</button>}
       />,
@@ -199,14 +185,7 @@ describe("AgentAccess", () => {
   /** More time, or none, while the dialog that made the token is still open. */
   it("extends and revokes from the dialog", async () => {
     const onClose = vi.fn();
-    mount(
-      <AgentAccessDialog
-        open
-        onClose={onClose}
-        project={side}
-        group={undefined}
-      />,
-    );
+    mount(<AgentAccessDialog open onClose={onClose} project={side} />);
     fireEvent.click(await screen.findByRole("button", { name: "+30 minutes" }));
     await waitFor(() =>
       expect(postTokensByIdExtend).toHaveBeenCalledWith("65a106afd2d3"),
@@ -229,14 +208,7 @@ describe("AgentAccess", () => {
     // Twenty-five minutes and a half before the token the mock makes stops.
     vi.setSystemTime((1_800_001_800 - 25 * 60 - 30) * 1000);
     try {
-      mount(
-        <AgentAccessDialog
-          open
-          onClose={vi.fn()}
-          project={side}
-          group={undefined}
-        />,
-      );
+      mount(<AgentAccessDialog open onClose={vi.fn()} project={side} />);
       expect(await screen.findByText("(00:25)")).toBeDefined();
       const extend = screen.getByRole("button", { name: "+30 minutes" });
       // In the sentence about the token, not in the dialog's foot.
@@ -259,7 +231,6 @@ describe("AgentAccess", () => {
         open
         onClose={onClose}
         project={side}
-        group={undefined}
         tasks={["s511kxe8"]}
       />,
     );
