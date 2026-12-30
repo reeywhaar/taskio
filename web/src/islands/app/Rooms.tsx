@@ -9,6 +9,7 @@ import {
   patchRoom,
   postQuestionDismiss,
   postRoom,
+  postRoomClear,
   postRoomInvite,
   postRoomRead,
   type RoomInvite,
@@ -224,7 +225,7 @@ function RoomRow({ room, onOpen }: { room: Room; onOpen: () => void }) {
   );
 }
 
-/** Closing a room, opening it again and deleting it, the same from inside it and from the list. */
+/** What is done to a room, the same from inside it and from the list. */
 function useChanges(id: string, title = "", onDeleted?: () => void) {
   const client = useQueryClient();
   const confirm = useConfirm();
@@ -250,7 +251,23 @@ function useChanges(id: string, title = "", onDeleted?: () => void) {
     });
     if (yes) remove.mutate();
   };
-  return { status, remove, askRemove };
+  const clear = useMutation({
+    mutationFn: (to: number) => postRoomClear(id, to),
+    onSuccess: refresh,
+  });
+  /** As far as the last message there was when it was asked: what comes in meanwhile has not been
+   *  seen. */
+  const askClear = async (to: number) => {
+    const yes = await confirm({
+      title: `Clear ${title}?`,
+      message:
+        "Everything said in it goes, for its agents too. They stay in the room, and so do its note and access.",
+      confirm: "Clear",
+      danger: true,
+    });
+    if (yes) clear.mutate(to);
+  };
+  return { status, remove, askRemove, clear, askClear };
 }
 
 /** What says in the room that its note changed: quoted, or a name in it would make it a message for that
@@ -396,7 +413,8 @@ function RoomView({
   const client = useQueryClient();
   const rooms = useQuery({ queryKey: qk.roomList, queryFn: getRooms });
   const room = rooms.data?.rooms.find((r) => r.id === id);
-  const heard = useTalk(id);
+  const cleared = room?.cleared_to ?? 0;
+  const heard = useTalk(id, cleared);
   const messages = heard.messages;
   /** The invitation's dialog: null when shut, and otherwise the name it opens with. */
   const [inviting, setInviting] = useState<string | null>(null);
@@ -411,7 +429,11 @@ function RoomView({
   const openTask = (task: string, comment?: number) =>
     setPeek({ id: task, comment });
 
-  const { status, remove, askRemove } = useChanges(id, room?.title, onBack);
+  const { status, remove, askRemove, clear, askClear } = useChanges(
+    id,
+    room?.title,
+    onBack,
+  );
 
   // Not while the list is on its way: a room just made is not in the one from before it.
   const missing = rooms.isSuccess && !rooms.isFetching && !room;
@@ -505,6 +527,11 @@ function RoomView({
       document.removeEventListener("scroll", look, true);
     };
   }, [missing]);
+
+  // Whoever was reading further up is at the end once that is gone, with nothing left to scroll to it by.
+  useLayoutEffect(() => {
+    if (cleared) atEnd.current = true;
+  }, [cleared]);
 
   // What was said before goes in above what somebody is reading, which stays where it is. Chrome sees
   // to that by itself, except at the very top, and Safari never. By the message and not by how far it
@@ -729,6 +756,15 @@ function RoomView({
                         Edit
                       </MenuItem>
                       <MenuItem
+                        disabled={!last || clear.isPending}
+                        onClick={() => {
+                          close();
+                          void askClear(last);
+                        }}
+                      >
+                        Clear…
+                      </MenuItem>
+                      <MenuItem
                         disabled={status.isPending}
                         onClick={() => {
                           close();
@@ -751,7 +787,14 @@ function RoomView({
                   )}
                 </Menu>
               </div>
-              <div className="flex shrink-0 items-center gap-2 max-md:hidden @beside:col-span-2 @beside:row-start-4 @beside:pt-3 @beside:*:flex-1">
+              {/* In the column the three a closed room has go in one row, and four do not. */}
+              <div
+                className={`flex shrink-0 items-center gap-2 max-md:hidden @beside:col-span-2 @beside:row-start-4 @beside:pt-3 ${
+                  closed
+                    ? "@beside:*:flex-1"
+                    : "@beside:grid @beside:grid-cols-2"
+                }`}
+              >
                 {/* With how many of them it reaches: none is said by no number, and is what a room
                     begins with. */}
                 {closed ? null : (
@@ -773,6 +816,13 @@ function RoomView({
                     ) : null}
                   </Button>
                 )}
+                <Button
+                  size="compact"
+                  disabled={!last || clear.isPending}
+                  onClick={() => void askClear(last)}
+                >
+                  Clear…
+                </Button>
                 <Button
                   size="compact"
                   disabled={status.isPending}

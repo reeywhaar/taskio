@@ -41,6 +41,8 @@ type roomBody struct {
 	Access []roomAccessBody `json:"access"`
 	// Unread is the account's, and left out for an agent.
 	Unread *int `json:"unread,omitempty"`
+	// ClearedTo is the account's, for a page to drop what it still has: the last message that went.
+	ClearedTo int64 `json:"cleared_to,omitempty"`
 	// Questions are what agents asked and the account has not answered, by number and oldest first. In
 	// a list of rooms.
 	Questions []int64 `json:"questions,omitempty"`
@@ -107,7 +109,7 @@ func renderAccess(access []store.RoomAccess) []roomAccessBody {
 
 func renderRoom(r *store.Room) roomBody {
 	b := roomBody{ID: r.ID, Title: r.Title, Note: r.Note, Status: "active", CreatedAt: r.CreatedAt.Unix(),
-		Access: renderAccess(r.Access), Unread: &r.Unread, Questions: r.Questions}
+		Access: renderAccess(r.Access), Unread: &r.Unread, ClearedTo: r.ClearedTo, Questions: r.Questions}
 	if r.ClosedAt != nil {
 		b.Status = "closed"
 		at := r.ClosedAt.Unix()
@@ -217,7 +219,7 @@ func (s *Server) getRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	body := renderRoom(room)
 	if tokenOf(r) != nil {
-		body.Unread = nil
+		body.Unread, body.ClearedTo = nil, 0
 	}
 	if isMuted(tokenOf(r)) {
 		body.Muted = true
@@ -241,6 +243,25 @@ func (s *Server) readRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.ReadRoom(r.Context(), principalOf(r).ID, r.PathValue("id"), req.To); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// clearRoom deletes what was said in a room as far as a message, and leaves the room and who is in it.
+func (s *Server) clearRoom(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To int64 `json:"to"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.To < 1 {
+		refuse(w, http.StatusBadRequest, CodeInvalid, "to is the last message to clear, by its id.")
+		return
+	}
+	if err := s.store.ClearRoom(r.Context(), principalOf(r).ID, r.PathValue("id"), req.To); err != nil {
 		s.fail(w, r, err)
 		return
 	}

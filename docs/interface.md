@@ -469,26 +469,32 @@ scrolls up, a hundred at a time and two screens ahead, with whatever is being re
 is on the screen. An answer to a message not loaded yet says that it is further up, and a press on it
 or on its number loads as far as that and goes there.
 
+**Clear… empties a room and leaves the room**: its agents, its note and what it reaches. For the next piece
+of work with the same agents the way to a clean one was to delete it, make another, and invite each of
+them again. It is asked about first, and clears as far as the last message there was when it was asked, so
+one that comes in meanwhile is not gone before it is seen. The agents are not told: they go on listening, and
+what they have read they know already. A closed room can be cleared as well, and stays closed.
+
 Each room's row in the list has the next of those on it: Close on an open one, Delete… on a closed
 one. Closing is not asked about, since it can be opened again. That is done from inside it, where
 what was said is there to decide by.
 
 **What a room is stands beside what is said in it.** A column on the right, the rail being on the
 left: the title with a pencil, each agent as a card with a cross that drops it, Invite at the end of
-what it adds to, and at the foot Close and Delete, level with the message box and well away from
-Invite. Over the conversation they took two rows of its height, in a window with a quarter of its
+what it adds to, and at the foot Access, Clear, Close and Delete, two by two, level with the message box
+and well away from Invite. Over the conversation they took two rows of its height, in a window with a quarter of its
 width empty. The agents scroll by themselves when there are many, and a wheel anywhere else over the
 column turns what is said. There is no arrow back in it, with Rooms on the rail.
 
 It folds only where a message would be left under 450px. Measured on the page and not the window,
-since the rail takes one of three widths out of it. Folded it is one line, with the arrow, and the
-agents as pills under it. On a phone the pencil, Close and Delete are in a menu: they are wanted once
-in a room's life, and as buttons they were a second row of the screen all through it. The line stays
-on screen there, since a room opens at its end and it was a whole conversation above it. The agents
-are at the head of the menu, as the column's cards, in a block of their own above what is done to the
-room, so who is there is one press away and not two. They scroll when there are many, and the rest of
-the menu stays. A line of pills to be pushed sideways showed one and a half of them at a time and cut
-short what each was doing.
+since the rail takes one of three widths out of it. Folded it is one line, with the arrow, and
+the agents as pills under it. On a phone the pencil and what is at the foot of the column are in
+a menu: they are wanted once in a room's life, and as buttons they were a second row of the
+screen all through it. The line stays on screen there, since a room opens at its end and it was a
+whole conversation above it. The agents are at the head of the menu, as the column's cards, in a
+block of their own above what is done to the room, so who is there is one press away and not two.
+They scroll when there are many, and the rest of the menu stays. A line of pills to be pushed
+sideways showed one and a half of them at a time and cut short what each was doing.
 
 **An agent says what it is doing**, in a few words beside its name, and since when. One that is busy
 says nothing for minutes and looks the same as one that has left, and being asked how it is going is

@@ -69,6 +69,8 @@ type Room struct {
 	Questions []int64
 	// Access is what its agents reach of the tasks. None is no tasks, only the room.
 	Access []RoomAccess
+	// ClearedTo is the last message that went when it was last cleared, or 0.
+	ClearedTo int64
 }
 
 // Closed reports whether nothing more can be said in it.
@@ -164,7 +166,7 @@ func (s *Store) CreateRoom(ctx context.Context, principalID, title, note string)
 	return r, nil
 }
 
-const roomColumns = `r.id, r.principal_id, r.title, r.note, r.created_at, r.closed_at,
+const roomColumns = `r.id, r.principal_id, r.title, r.note, r.created_at, r.closed_at, r.cleared_to,
 	(SELECT MAX(m.created_at) FROM room_messages m WHERE m.room_id = r.id),
 	CASE WHEN r.closed_at IS NULL THEN
 		(SELECT COUNT(*) FROM room_messages m
@@ -175,7 +177,7 @@ func scanRoom(row interface{ Scan(...any) error }) (*Room, error) {
 	r := &Room{}
 	var created int64
 	var closed, last sql.NullInt64
-	if err := row.Scan(&r.ID, &r.PrincipalID, &r.Title, &r.Note, &created, &closed, &last, &r.Unread); err != nil {
+	if err := row.Scan(&r.ID, &r.PrincipalID, &r.Title, &r.Note, &created, &closed, &r.ClearedTo, &last, &r.Unread); err != nil {
 		return nil, err
 	}
 	r.CreatedAt = time.Unix(created, 0).UTC()
@@ -327,6 +329,41 @@ func (s *Store) ReadRoom(ctx context.Context, principalID, id string, to int64) 
 	if n, err := res.RowsAffected(); err == nil && n > 0 {
 		s.notify(principalID)
 	}
+	return nil
+}
+
+// ClearRoom deletes what was said in a room, as far as a message: what came after it was not there to be
+// seen when this was asked for. The room and its agents stay as they are. Numbers go on from where they
+// were, so an agent asking for what is new misses nothing.
+func (s *Store) ClearRoom(ctx context.Context, principalID, id string, to int64) error {
+	if _, err := s.Room(ctx, principalID, id); err != nil {
+		return err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// No further than what has been said, or a page would take what is said next for gone.
+	res, err := tx.ExecContext(ctx,
+		`UPDATE rooms SET cleared_to = seen.id
+		   FROM (SELECT MAX(id) AS id FROM room_messages WHERE room_id = ? AND id <= ?) AS seen
+		  WHERE rooms.principal_id = ? AND rooms.id = ? AND seen.id IS NOT NULL`,
+		id, to, principalID, id)
+	if err != nil {
+		return fmt.Errorf("clear room: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM room_messages WHERE room_id = ? AND id <= ?`, id, to); err != nil {
+		return fmt.Errorf("clear room: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("clear room: %w", err)
+	}
+	s.notify(principalID)
 	return nil
 }
 

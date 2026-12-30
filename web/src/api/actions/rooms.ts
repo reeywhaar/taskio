@@ -68,6 +68,10 @@ export const postRoomMessage = (
 export const postRoomRead = (id: string, to: number) =>
   request<void>(`/api/rooms/${id}/read`, { method: "POST", body: { to } });
 
+/** Deletes what was said in the room as far as this message, for everybody in it. */
+export const postRoomClear = (id: string, to: number) =>
+  request<void>(`/api/rooms/${id}/clear`, { method: "POST", body: { to } });
+
 /** Takes a question off the unanswered ones without answering it. */
 export const postQuestionDismiss = (id: string, message: number) =>
   request<void>(`/api/rooms/${id}/messages/${message}/dismiss`, {

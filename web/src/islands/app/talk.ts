@@ -24,9 +24,10 @@ async function newer(id: string, have?: Talk): Promise<Talk> {
  * was said before as it is asked for.
  *
  * Any change to the account's tasks says that the rooms may have changed too, so each of those asks
- * only for what is new. A message is never edited, so what is here already stays as it is.
+ * only for what is new. A message is never edited, so what is here already stays as it is, until the
+ * room is cleared: what was said as far as `cleared` is gone from here as well.
  */
-export function useTalk(id: string) {
+export function useTalk(id: string, cleared = 0) {
   const client = useQueryClient();
   const latest = useQuery({
     queryKey: qk.roomMessages(id),
@@ -47,9 +48,13 @@ export function useTalk(id: string) {
     (all, page) => [...all, ...page.messages],
     [],
   );
-  const more = earlier.data ? earlier.hasNextPage : !!latest.data?.more;
+  const more =
+    first > cleared &&
+    (earlier.data ? earlier.hasNextPage : !!latest.data?.more);
   return {
-    messages: latest.data && [...(back ?? []), ...latest.data.messages],
+    messages:
+      latest.data &&
+      [...(back ?? []), ...latest.data.messages].filter((m) => m.id > cleared),
     /** Nothing of it could be loaded. Missing only what is newest, it says nothing: that comes with
      *  the next change. */
     failed: latest.isError && !latest.data,

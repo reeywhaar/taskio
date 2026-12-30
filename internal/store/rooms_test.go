@@ -89,6 +89,107 @@ func TestTalkingInARoom(t *testing.T) {
 	}
 }
 
+// Cleared as far as a message, a room has what was said after it, with its number, and is otherwise as it
+// was: its agents, and what is said in any other room.
+func TestClearingARoomLeavesTheRoom(t *testing.T) {
+	st, p, _, _ := accessFixture(t)
+	ctx := context.Background()
+	r, _ := st.CreateRoom(ctx, p.ID, "Planning", "Link it.")
+	other, _ := st.CreateRoom(ctx, p.ID, "Elsewhere", "")
+	_, agent, err := st.CreateRoomInvite(ctx, p.ID, r.ID, "builder", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	say := func(room, body string) *RoomMessage {
+		t.Helper()
+		m, err := st.PostRoomMessage(ctx, p.ID, room, RoomPost{Author: "builder", TokenID: agent.TokenID, Body: body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	room := func() *Room {
+		t.Helper()
+		list, err := st.Rooms(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list[slices.IndexFunc(list, func(each *Room) bool { return each.ID == r.ID })]
+	}
+	before := st.Changes()
+
+	// Nothing there yet to clear, and what is said next is not taken for cleared.
+	if err := st.ClearRoom(ctx, p.ID, r.ID, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if got := room().ClearedTo; got != 0 {
+		t.Errorf("an empty room is cleared to %d", got)
+	}
+
+	say(other.ID, "Not here")
+	shown := say(r.ID, "![](data:image/png;base64,"+base64.StdEncoding.EncodeToString(pngOf(t, 7))+")")
+	asked := say(r.ID, "Go on?\n[[answer: Yes]]\n[[answer: No]]")
+	late := say(r.ID, "One more thing")
+	if got := room(); got.Unread != 3 || len(got.Questions) != 1 {
+		t.Fatalf("before = %+v", got)
+	}
+	if err := st.ClearRoom(ctx, p.ID, r.ID, asked.ID); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := st.RoomMessages(ctx, p.ID, r.ID, 0, 100)
+	if len(left) != 1 || left[0].ID != late.ID {
+		t.Errorf("left = %+v, want what was said after", left)
+	}
+	got := room()
+	if got.ClearedTo != asked.ID || got.Unread != 1 || len(got.Questions) != 0 || got.Note != "Link it." {
+		t.Errorf("after = %+v", got)
+	}
+	if ok, _ := st.RoomShows(ctx, r.ID, AssetIDs(shown.Body)[0]); ok {
+		t.Error("a picture is still shown by a message that is gone")
+	}
+
+	// All of it, asked for further than there is: numbers go on, and the next is not cleared.
+	if err := st.ClearRoom(ctx, p.ID, r.ID, late.ID+1000); err != nil {
+		t.Fatal(err)
+	}
+	if got := room(); got.ClearedTo != late.ID || got.LastAt != nil {
+		t.Errorf("cleared of all of it = %+v", got)
+	}
+	next := say(r.ID, "Again")
+	if next.ID <= late.ID {
+		t.Errorf("the next message is %d, after %d", next.ID, late.ID)
+	}
+	// Not back, from a page that is behind.
+	st.ClearRoom(ctx, p.ID, r.ID, asked.ID)
+	if got := room(); got.ClearedTo != late.ID || got.LastAt == nil {
+		t.Errorf("cleared from a page behind = %+v", got)
+	}
+
+	// Closed, it can be cleared too, and stays closed.
+	closed := true
+	st.UpdateRoom(ctx, p.ID, r.ID, RoomChange{Closed: &closed})
+	if err := st.ClearRoom(ctx, p.ID, r.ID, next.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := room(); got.ClearedTo != next.ID || got.LastAt != nil || !got.Closed() {
+		t.Errorf("a closed room cleared = %+v", got)
+	}
+
+	if agents, _ := st.RoomAgents(ctx, p.ID, r.ID); len(agents) != 1 || agents[0].Name != "builder" {
+		t.Errorf("agents = %+v, want them as they were", agents)
+	}
+	if list, _ := st.RoomMessages(ctx, p.ID, other.ID, 0, 100); len(list) != 1 {
+		t.Errorf("another room has %d messages, want 1", len(list))
+	}
+	if st.Changes() != before {
+		t.Error("clearing a room is a change a backup is sent for")
+	}
+	stranger, _ := st.CreatePrincipal(ctx, "robin", "a good password", RoleUser)
+	if err := st.ClearRoom(ctx, stranger.ID, r.ID, next.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another account clearing it = %v, want not found", err)
+	}
+}
+
 // Sent again under the same key, not knowing whether it arrived, a message is said once; and in a
 // room closed since, it was said all the same.
 func TestAMessageSentAgainIsSaidOnce(t *testing.T) {

@@ -78,6 +78,7 @@ func TestARoomInviteLetsAnAgentTalkThereAndNowhereElse(t *testing.T) {
 		{"POST", "/api/rooms/" + room + "/invites", http.StatusUnauthorized},
 		{"PATCH", "/api/rooms/" + room, http.StatusUnauthorized},
 		{"POST", "/api/rooms/" + room + "/read", http.StatusUnauthorized},
+		{"POST", "/api/rooms/" + room + "/clear", http.StatusUnauthorized},
 	} {
 		if r := a.do(tc.method, tc.path, `{}`); r.StatusCode != tc.want {
 			t.Errorf("%s %s with the room's token = %s, want %d", tc.method, tc.path, r.Status, tc.want)
@@ -150,6 +151,52 @@ func TestReadingARoomWaitsForWhatIsSaidNext(t *testing.T) {
 		}
 	case <-time.After(8 * time.Second):
 		t.Fatal("the read did not answer when something was said")
+	}
+}
+
+// The account clears a room while an agent waits in it: the wait goes on, and is answered with what is
+// said next. Which message went last is for the account's page, and not told to an agent.
+func TestAnAgentGoesOnListeningInARoomThatIsCleared(t *testing.T) {
+	s, st := newServerStore(t, nil)
+	c := signIn(t, s, st)
+	room, _ := c.json(c.do("POST", "/api/rooms", `{"title":"Planning"}`))["id"].(string)
+	path := "/api/rooms/" + room
+	_, a := invite(t, s, c, room, "builder")
+	last := strconv.Itoa(int(a.json(a.do("POST", path+"/messages", `{"body":"Here."}`))["id"].(float64)))
+
+	got := make(chan []any, 1)
+	go func() {
+		got <- a.json(a.do("GET", path+"/messages?for=me&wait=10&after="+last, ""))["messages"].([]any)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if r := c.do("POST", path+"/clear", `{}`); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("clearing without saying how far = %s, want 400", r.Status)
+	}
+	if r := c.do("POST", path+"/clear", `{"to":`+last+`}`); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("clear = %s", r.Status)
+	}
+	select {
+	case list := <-got:
+		t.Fatalf("the wait ended with %v", list)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if list := c.json(c.do("GET", path+"/messages?before=", ""))["messages"].([]any); len(list) != 0 {
+		t.Errorf("after clearing = %v, want nothing", list)
+	}
+	if to := c.json(c.do("GET", path, ""))["cleared_to"]; to == nil || strconv.Itoa(int(to.(float64))) != last {
+		t.Errorf("cleared to %v, want %s", to, last)
+	}
+	if _, told := a.json(a.do("GET", path, ""))["cleared_to"]; told {
+		t.Error("an agent is told how far the room was cleared")
+	}
+	c.do("POST", path+"/messages", `{"body":"Something new."}`)
+	select {
+	case list := <-got:
+		if len(list) != 1 || list[0].(map[string]any)["body"] != "Something new." {
+			t.Errorf("waited for = %v", list)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the read did not answer once something was said again")
 	}
 }
 

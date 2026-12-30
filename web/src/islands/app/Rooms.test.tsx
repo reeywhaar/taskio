@@ -7,6 +7,7 @@ import {
   patchRoom,
   postQuestionDismiss,
   postRoom,
+  postRoomClear,
   postRoomInvite,
   postRoomMessage,
   postRoomRead,
@@ -102,6 +103,7 @@ vi.mock("@app/api/actions/rooms", () => ({
   deleteRoom: vi.fn(() => Promise.resolve()),
   postRoomMessage: vi.fn(),
   postRoomRead: vi.fn(() => Promise.resolve()),
+  postRoomClear: vi.fn(),
   postQuestionDismiss: vi.fn(),
   postRoomInvite: vi.fn(() =>
     Promise.resolve({
@@ -406,7 +408,7 @@ describe("Rooms", () => {
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Access 0", "Edit", "Close", "Delete…"]);
+    ).toEqual(["Access 0", "Edit", "Clear…", "Close", "Delete…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -852,6 +854,48 @@ describe("Rooms", () => {
     ).toEqual([{ after: 27 }, { after: 28 }]);
   });
 
+  it("clears what was said as far as was seen when asked, and goes on from there", async () => {
+    messages = Array.from({ length: 25 }, (_, i) =>
+      say(i + 1, `Message ${i + 1}`),
+    );
+    vi.mocked(postRoomClear).mockImplementation((_, to) => {
+      messages = messages.filter((m) => m.id > to);
+      rooms = [{ ...room(PLANNING, "Planning"), cleared_to: to }];
+      return Promise.resolve();
+    });
+    const { client } = mount(
+      <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
+    );
+    await screen.findByText("Message 25");
+    fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+    await waitFor(() => expect(topmost()).toBe("6"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    // Said while it is asked, and not seen by whoever is asked.
+    messages.push(say(26, "Wait for me."));
+    await client.invalidateQueries({ queryKey: ["rooms"] });
+    expect(postRoomClear).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(topmost()).toBe("26"));
+    expect(postRoomClear).toHaveBeenCalledExactlyOnceWith(PLANNING, 25);
+    expect(screen.queryByText("Message 25")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
+
+    // Cleared of the rest from another tab, it is empty, with nothing to clear, and hears what is next.
+    messages = [];
+    rooms = [{ ...room(PLANNING, "Planning"), cleared_to: 26 }];
+    await client.invalidateQueries({ queryKey: ["rooms"] });
+    await screen.findByText(/^Nothing said yet/);
+    expect(
+      (screen.getByRole("button", { name: "Clear…" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    messages = [say(27, "A new start.")];
+    await client.invalidateQueries({ queryKey: ["rooms"] });
+    await screen.findByText("A new start.");
+  });
+
   it("keeps what is there when what is new cannot be loaded", async () => {
     const { client } = mount(
       <Rooms location={at({ name: "room", id: PLANNING })} onGo={vi.fn()} />,
@@ -1021,7 +1065,7 @@ describe("Rooms", () => {
     // Not among the items, which are what is done to the room.
     expect(
       menu.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Access 0", "Edit", "Close", "Delete…"]);
+    ).toEqual(["Access 0", "Edit", "Clear…", "Close", "Delete…"]);
     fireEvent.click(menu.getByRole("button", { name: /Invite/ }));
     expect(await screen.findByRole("dialog")).toBeDefined();
     expect(screen.queryByRole("menu")).toBeNull();
@@ -1091,6 +1135,25 @@ describe("Rooms", () => {
     await waitFor(() =>
       expect(patchRoom).toHaveBeenCalledWith(DONE, { status: "active" }),
     );
+  });
+
+  it("clears a closed room, which stays closed", async () => {
+    vi.mocked(postRoomClear).mockImplementation((_, to) => {
+      messages = [];
+      rooms = [{ ...room(DONE, "Done with", true), cleared_to: to }];
+      return Promise.resolve();
+    });
+    mount(<Rooms location={at({ name: "room", id: DONE })} onGo={vi.fn()} />);
+    await screen.findByText("Where are we?");
+    fireEvent.click(screen.getByRole("button", { name: "Clear…" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Clear",
+      }),
+    );
+    expect(await screen.findByText("Nothing said yet.")).toBeDefined();
+    expect(postRoomClear).toHaveBeenLastCalledWith(DONE, 2);
+    expect(screen.getByRole("button", { name: "Reopen" })).toBeDefined();
   });
 
   it("invites an agent by name, and shows the link to paste", async () => {

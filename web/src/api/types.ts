@@ -190,6 +190,8 @@ export type Room = {
   questions?: number[];
   /** What its agents reach of the tasks. Empty is none of them. */
   access: RoomAccess[];
+  /** The last message that went when it was last cleared. Left out when it never was. */
+  cleared_to?: number;
 };
 
 /** One project a room's agents reach, or one group in it. */
